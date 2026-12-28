@@ -1,0 +1,14 @@
+# Gizli dosyalar
+.env
+.env.*
+*.jks
+*.keystore
+key.properties
+imza.properties
+
+# Flutter
+.dart_tool/
+.flutter-plugins-dependencies
+build/
+.idea/
+*.iml

@@ -1,0 +1,32 @@
+name: kenarda
+description: "Tweet ve YouTube linklerini konulara ayırıp hatırlatan kişisel not uygulaması."
+publish_to: 'none'
+version: 0.16.0+19
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  html: ^0.15.8
+  sqflite: ^2.4.8
+  workmanager: ^0.10.11
+  flutter_secure_storage: ^11.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  sqflite_common_ffi: ^2.4.8
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Bricolage Grotesque
+      fonts:
+        - asset: assets/fonts/BricolageGrotesque.ttf
+    - family: Figtree
+      fonts:
+        - asset: assets/fonts/Figtree.ttf

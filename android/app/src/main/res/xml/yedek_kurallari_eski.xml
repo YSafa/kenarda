@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 ve öncesi. yedek_kurallari.xml ile aynı olmalı. -->
+<full-backup-content>
+    <include domain="database" path="kenarda.db" />
+    <include domain="database" path="kenarda.db-wal" />
+    <include domain="database" path="kenarda.db-journal" />
+</full-backup-content>

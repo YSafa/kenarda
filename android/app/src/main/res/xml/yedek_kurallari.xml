@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 ve sonrası. Yedeğe YALNIZCA burada yazanlar girer.
+     API anahtarı ve Önemli kayıtları buraya asla eklenmez. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="kenarda.db" />
+        <include domain="database" path="kenarda.db-wal" />
+        <include domain="database" path="kenarda.db-journal" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="kenarda.db" />
+        <include domain="database" path="kenarda.db-wal" />
+        <include domain="database" path="kenarda.db-journal" />
+    </device-transfer>
+</data-extraction-rules>
