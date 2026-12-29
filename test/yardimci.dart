@@ -143,6 +143,34 @@ class SahteSistem {
           final hepsi = [...paylasilanlar];
           paylasilanlar.clear();
           return hepsi;
+        case 'paylasilanEkleriAl':
+          final hepsi = [...paylasilanEkler];
+          paylasilanEkler.clear();
+          return hepsi;
+        case 'ekKlasoru':
+          return '/yok';
+        case 'ekSec':
+          ekTuru = c.arguments as bool;
+          return secilenEkler;
+        case 'ekAc':
+          acilanEkler.add((c.arguments as Map)['dosya'] as String);
+          return ekAcilir;
+        case 'ekleriTemizle':
+          kullanilanEkler = [...c.arguments as List];
+        case 'ekleriGeriYukle':
+          return ((c.arguments as Map)['dosyalar'] as List).length;
+        case 'ekYedekYeriSec':
+          ekYedekYeri = {..._bosYer};
+          return 'content://ekler';
+        case 'ekYedekDurumu':
+          return ekYedekYeri;
+        case 'ekYedekKapat':
+          ekYedekYeri = null;
+        case 'ekleriSimdiYedekle':
+          ekYedekYeri!
+            ..['son'] = ornekSaat.millisecondsSinceEpoch
+            ..['notSayisi'] = 1;
+          return 'tamam';
         case 'linkAc':
           acilanlar.add(c.arguments as String);
           return true;
@@ -222,6 +250,22 @@ class SahteSistem {
             a['parola'],
             base64Encode(utf8.encode(a['metin'] as String)),
           ]);
+        case 'yedekAnahtari':
+          return 'anahtar:${c.arguments}';
+        case 'onemliYedekYaz':
+          if (onemliYedekHatasi) throw PlatformException(code: 'dosya');
+          final a = c.arguments as Map;
+          onemliYedek = (
+            an: a['an'] as int,
+            kutu: jsonEncode([
+              (a['anahtar'] as String).substring('anahtar:'.length),
+              base64Encode(utf8.encode(a['metin'] as String)),
+            ]),
+          );
+        case 'onemliYedekSil':
+          onemliYedek = null;
+        case 'onemliYedekAni':
+          return onemliYedek?.an;
         case 'parolaylaCoz':
           final a = c.arguments as Map;
           final kutu = jsonDecode(a['kutu'] as String) as List;
@@ -242,7 +286,19 @@ class SahteSistem {
   static TestDefaultBinaryMessenger get _mesajci =>
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
+  /// Drive yedeğine eklenecek şifreli kopya.
+  ({int an, String kutu})? onemliYedek;
+  var onemliYedekHatasi = false;
   final paylasilanlar = <String>[];
+
+  /// Ekler.kt'nin yerine geçer.
+  final paylasilanEkler = <Map<String, Object?>>[];
+  Map<String, Object?>? secilenEkler;
+  bool? ekTuru;
+  final acilanEkler = <String>[];
+  var ekAcilir = true;
+  List<Object?>? kullanilanEkler;
+  Map<String, Object?>? ekYedekYeri;
   final acilanlar = <String>[];
   var arkayaGecti = 0;
 

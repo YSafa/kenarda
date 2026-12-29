@@ -740,6 +740,27 @@ void main() {
       ]);
     });
 
+    testWidgets('notun bütün yazıları seçilebiliyor', (t) async {
+      final depo = await ornekDepo();
+      await ac(t, depo, const NotEkrani(tweetNotu));
+      final secilebilir = [
+        for (final s in t.widgetList<SelectableText>(
+          find.byType(SelectableText, skipOffstage: false),
+        ))
+          s.data ?? s.textSpan!.toPlainText(),
+      ];
+      expect(
+        secilebilir,
+        containsAll([
+          ornekYorum.baslik,
+          ornekYorum.ozet,
+          ornekYorum.fayda,
+          ornekYorum.dikkat,
+          ...ornekYorum.ayrinti,
+        ]),
+      );
+    });
+
     testWidgets('tweetin içindeki linke dokununca açılıyor', (t) async {
       final depo = await bosDepo();
       final id = (await depo.ekle(

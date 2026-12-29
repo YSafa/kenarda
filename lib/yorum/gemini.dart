@@ -62,6 +62,24 @@ class VideoGirdisi {
   bool get tutumlu => (sure ?? 0) > 600;
 }
 
+final _yokSayan = RegExp(
+  r'(gerçekte|aslında)?\s*(var olmayan|bulunmayan|mevcut olmayan)|'
+  r'kurgu(sal)?|hayal[iî]|uydurma|henüz (çıkma|duyurulma|yayınlanma)',
+  caseSensitive: false,
+);
+final _yeniAd = RegExp(
+  r'model|sürüm|ürün|marka|cihaz|telefon|yapay zek|isim|adı|adlar',
+  caseSensitive: false,
+);
+
+/// Model, eğitildiği tarihten sonra çıkan ürünleri "gerçekte yok" sanabiliyor.
+/// Bunu bilemeyeceği için o cümle atılır, diğer uyarılar kalır.
+String bilgisizUyarisiz(String dikkat) => dikkat
+    .split(RegExp(r'(?<=[.!?])\s+(?=[A-ZÇĞİÖŞÜ])'))
+    .where((c) => !(_yokSayan.hasMatch(c) && _yeniAd.hasMatch(c)))
+    .join(' ')
+    .trim();
+
 /// Gemini'ye giden en uzun sayfa metni.
 const _enUzunSayfa = 30000;
 
@@ -156,9 +174,10 @@ typedef Istek = Future<Yanit> Function(
 });
 
 class GeminiYorumlayici implements Yorumlayici {
-  const GeminiYorumlayici({this.istek = _agIstegi});
+  const GeminiYorumlayici({this.istek = _agIstegi, this.simdi = DateTime.now});
 
   final Istek istek;
+  final DateTime Function() simdi;
 
   static const _sunucu = 'generativelanguage.googleapis.com';
 
@@ -292,7 +311,9 @@ class GeminiYorumlayici implements Yorumlayici {
     required VideoGirdisi? video,
   }) async {
     final resimler = await _resimleriIndir(gorseller);
+    final bugun = simdi();
     final istem = [
+      'Bugünün tarihi: ${bugun.day}.${bugun.month}.${bugun.year}',
       'Var olan konular: ${konular.map((k) => k.ad).join(', ')}',
       'İlgi alanı notu: ${ilgiAlani.isEmpty ? '(verilmedi)' : ilgiAlani}',
       if (duzeltmeler.isNotEmpty)
@@ -424,7 +445,7 @@ class GeminiYorumlayici implements Yorumlayici {
       fayda: s.containsKey('fayda_dayanagi') && metin('fayda_dayanagi').isEmpty
           ? 'Doğrudan faydası yok.'
           : metin('fayda'),
-      dikkat: metin('dikkat'),
+      dikkat: bilgisizUyarisiz(metin('dikkat')),
       eskiKonular: eskiler.take(3).toList(),
       yeniKonular: yeniler.values.take(3).toList(),
       anlar: video == null

@@ -132,7 +132,7 @@ class _Sayfa extends StatelessWidget {
             kalin: true,
           ).copyWith(color: Renkler.ikincil),
         ),
-        Text(sayfa.baslik, style: baslikYazisi(19, 24)),
+        SelectableText(sayfa.baslik, style: baslikYazisi(19, 24)),
         _UzunMetin(sayfa.metin),
       ],
     ),
@@ -164,7 +164,7 @@ class _Video extends StatelessWidget {
             kalin: true,
           ).copyWith(color: Renkler.ikincil),
         ),
-        Text(video.baslik, style: baslikYazisi(19, 24)),
+        SelectableText(video.baslik, style: baslikYazisi(19, 24)),
         if (video.aciklama.isNotEmpty) _UzunMetin(video.aciklama),
       ],
     ),
@@ -213,7 +213,7 @@ class _Parca extends StatelessWidget {
         LinkliMetin(parca.gorunenMetin, stil: metinYazisi(17, 25)),
       if (parca.ceviri.isNotEmpty) _Orijinal(parca.metin),
       if (parca.makaleBasligi.isNotEmpty)
-        Text(parca.makaleBasligi, style: baslikYazisi(19, 24)),
+        SelectableText(parca.makaleBasligi, style: baslikYazisi(19, 24)),
       if (parca.makale.isNotEmpty) _UzunMetin(parca.makale),
       if (_medya.isNotEmpty)
         Text(

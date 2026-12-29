@@ -20,10 +20,15 @@ Görsellerdeki notlar uydurmadır.
   adımlar ve komutlar. Videolarda dokununca o saniyeden açılan önemli anlar.
 - **Konu önerisi:** Var olan üç konu ve üç yeni öneri. Seçimlerinden öğrenir.
 - **Ayrıntılı özet:** İstediğin notta daha iyi ama yavaş modele sorar.
-- **Hatırlatma:** Bakmadığın not 3. ve 10. gününde, günde en fazla bir bildirim.
+- **Görüntü ve dosya:** Nota fotoğraf, ekran görüntüsü veya dosya (en fazla 20 MB)
+  eklenir, paylaş menüsünden de gelir. Yapay zekâya gönderilmez.
+- **Hatırlatma:** Her notun günlerini kendin seçersin, günde en fazla bir
+  bildirim gelir.
+- **Son silinenler:** Silinen not 30 veya 90 gün geri getirilebilir.
 - **Önemli:** Parmak izi veya PIN ile açılan şifreli kayıtlar.
 - **Yedek:** Seçtiğin dosyaya (örneğin Google Drive'da) otomatik yedek, dosyaya
-  aktarma ve geri yükleme.
+  aktarma ve geri yükleme. Ekler ayrı bir dosyaya, yalnızca Wi-Fi'da
+  yedeklenir.
 - **WhatsApp'tan aktarma:** Dışa aktarılan sohbetten yalnızca linkleri alır.
 
 ## Bilmen gerekenler
@@ -49,11 +54,12 @@ Sunucusu, hesabı ve izleme kodu yoktur. Notlar telefonda durur.
   videonun linki ve bilgisi, konu adların, ilgi alanı yazın ve konusunu
   değiştirdiğin son 15 notun özet başlığı. Google, ücretsiz kullanımda
   gönderilenleri ürünlerini geliştirmek için kullanabilir.
-- **Gitmez:** Düz notların, kendi notların ve Önemli kayıtların. İçinde IBAN,
-  kart numarası veya şifre gibi görünen bir şey varsa istek atılmaz. Bu
-  denetim her şeyi yakalayamaz.
+- **Gitmez:** Düz notların, kendi notların, eklediğin görüntü ve dosyalar ve
+  Önemli kayıtların. İçinde IBAN, kart numarası veya şifre gibi görünen bir
+  şey varsa istek atılmaz. Bu denetim her şeyi yakalayamaz.
 - API anahtarı telefonun güvenli deposunda durur, yedeğe girmez.
-- Yedek dosyasında normal notlar **şifresizdir**.
+- Yedek dosyasında normal notlar ve ekler **şifresizdir**. Önemli kayıtları
+  yedeğe yalnızca sen istersen, belirlediğin parolayla şifrelenip girer.
 - Önemli kayıtları, ekran kilidi kapatılırsa Android tarafından açılamaz hale
   getirilir. Tek kurtarma yolu parolalı yedektir.
 

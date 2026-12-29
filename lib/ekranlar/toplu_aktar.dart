@@ -89,7 +89,7 @@ class _WhatsappBolumuState extends State<WhatsappBolumu> {
       baslik: 'Aktarma geri alınsın mı?',
       aciklama:
           'Son aktarmayla gelen $sayi not, sonradan ekledikleriyle '
-          'birlikte silinir. Diğer notlarına dokunulmaz.',
+          'birlikte Son silinenler\'e gider. Diğer notlarına dokunulmaz.',
       onay: '$sayi notu sil',
     );
     if (!onay) return;

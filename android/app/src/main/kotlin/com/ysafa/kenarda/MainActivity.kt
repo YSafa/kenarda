@@ -12,7 +12,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Log
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -27,6 +29,9 @@ class MainActivity : FlutterActivity() {
 
     /** Paylaşılıp Dart tarafının henüz almadığı metinler. */
     private val paylasilanlar = mutableListOf<String>()
+
+    /** Paylaşılan görüntü ve dosyalar, kopyalanmış halde. */
+    private val paylasilanEkler = mutableListOf<Map<String, Any?>>()
 
     /** Dokunulan hatırlatma bildirimindeki notlar. */
     private var hatirlatilanlar = emptyList<Int>()
@@ -72,13 +77,43 @@ class MainActivity : FlutterActivity() {
     private fun paylasimiAl(gelen: Intent): Boolean {
         // Son uygulamalardan açılınca Android eski paylaşımı tekrar verir.
         val gecmisten = gelen.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (gelen.action != Intent.ACTION_SEND || gecmisten) return false
+        val coklu = gelen.action == Intent.ACTION_SEND_MULTIPLE
+        if ((gelen.action != Intent.ACTION_SEND && !coklu) || gecmisten) return false
         val metin = gelen.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        @Suppress("DEPRECATION")
+        val adresler = if (coklu) {
+            gelen.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+        } else {
+            listOfNotNull(gelen.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        }
         gelen.action = Intent.ACTION_MAIN
         gelen.removeExtra(Intent.EXTRA_TEXT)
+        gelen.removeExtra(Intent.EXTRA_STREAM)
+        if (adresler.isNotEmpty()) {
+            // Okuma izni bu ekran yaşadıkça geçerli, hemen kopyalanır.
+            thread {
+                val sonuc = ekleriKopyala(adresler) + ("metin" to metin.orEmpty())
+                Handler(Looper.getMainLooper()).post {
+                    paylasilanEkler.add(sonuc)
+                    kanal?.invokeMethod("paylasildi", null)
+                }
+            }
+            return false
+        }
         if (metin.isNullOrBlank()) return false
         paylasilanlar.add(metin)
         return true
+    }
+
+    /** Alınamayan dosya diğerlerini engellemez, sayısı döner. */
+    private fun ekleriKopyala(adresler: List<Uri>): Map<String, Any?> {
+        val ekler = adresler.take(EN_FAZLA_EK).mapNotNull {
+            // Yalnızca hatanın türü yazılır, dosya adı değil.
+            runCatching { Ekler.ekle(this, it) }
+                .onFailure { h -> Log.w("Kenarda", "Ek alınamadı: ${h.javaClass.simpleName}") }
+                .getOrNull()
+        }
+        return mapOf("ekler" to ekler, "atlanan" to adresler.size - ekler.size)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -89,6 +124,43 @@ class MainActivity : FlutterActivity() {
                     "paylasilanlariAl" -> {
                         sonuc.success(paylasilanlar.toList())
                         paylasilanlar.clear()
+                    }
+                    "paylasilanEkleriAl" -> {
+                        sonuc.success(paylasilanEkler.toList())
+                        paylasilanEkler.clear()
+                    }
+                    "ekKlasoru" -> sonuc.success(Ekler.klasor(this@MainActivity).path)
+                    "ekSec" -> ekSec(cagri.arguments as Boolean, sonuc)
+                    "ekAc" -> sonuc.success(ekAc(cagri.argument("dosya")!!, cagri.argument("tur")!!))
+                    "ekleriTemizle" -> {
+                        val kullanilan = (cagri.arguments as List<*>).map { it as String }.toSet()
+                        arkadaYap(sonuc) {
+                            Ekler.temizle(this@MainActivity, kullanilan)
+                            null
+                        }
+                    }
+                    "ekleriGeriYukle" -> {
+                        val istenen = cagri.argument<List<String>>("dosyalar")!!.toSet()
+                        val yol = File(cagri.argument<String>("yol")!!)
+                        arkadaYap(sonuc) { Ekler.geriYukle(this@MainActivity, yol, istenen) }
+                    }
+                    "ekYedekYeriSec" -> {
+                        val pencere = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("application/zip")
+                            .putExtra(Intent.EXTRA_TITLE, cagri.arguments as String)
+                        pencereAc(pencere, EK_YEDEK_YERI, sonuc)
+                    }
+                    "ekYedekDurumu" -> {
+                        EkYedegi.planla(this@MainActivity)
+                        sonuc.success(EkYedegi.durum(this@MainActivity))
+                    }
+                    "ekYedekKapat" -> {
+                        EkYedegi.kapat(this@MainActivity)
+                        sonuc.success(null)
+                    }
+                    "ekleriSimdiYedekle" -> arkadaYap(sonuc) {
+                        EkYedegi.yedekle(this@MainActivity, zorla = cagri.arguments as Boolean)
                     }
                     "linkAc" -> sonuc.success(linkAc(cagri.arguments as String))
                     "arkayaGec" -> sonuc.success(moveTaskToBack(true))
@@ -153,6 +225,20 @@ class MainActivity : FlutterActivity() {
                     "parolaylaSifrele" -> arkadaYap(sonuc) {
                         Kasa.parolaylaSifrele(cagri.argument("parola")!!, cagri.argument("metin")!!)
                     }
+                    "yedekAnahtari" -> arkadaYap(sonuc) { Kasa.yedekAnahtari(cagri.arguments as String) }
+                    "onemliYedekYaz" -> arkadaYap(sonuc) {
+                        val kutu = Kasa.anahtarlaSifrele(
+                            cagri.argument("anahtar")!!,
+                            cagri.argument("metin")!!,
+                        )
+                        YedekYeri.onemliYaz(this@MainActivity, kutu, cagri.argument<Number>("an")!!.toLong())
+                        null
+                    }
+                    "onemliYedekSil" -> arkadaYap(sonuc) {
+                        YedekYeri.onemliSil(this@MainActivity)
+                        null
+                    }
+                    "onemliYedekAni" -> arkadaYap(sonuc) { YedekYeri.onemliAni(this@MainActivity) }
                     "parolaylaCoz" -> arkadaYap(sonuc) {
                         Kasa.parolaylaCoz(cagri.argument("parola")!!, cagri.argument("kutu")!!)
                     }
@@ -234,7 +320,8 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(istek: Int, kod: Int, veri: Intent?) {
-        if (istek != KAYDET && istek != SEC && istek != YEDEK_YERI) {
+        if (istek == EK_SEC) return ekSecildi(kod, veri)
+        if (istek != KAYDET && istek != SEC && istek != YEDEK_YERI && istek != EK_YEDEK_YERI) {
             super.onActivityResult(istek, kod, veri)
             return
         }
@@ -250,6 +337,10 @@ class MainActivity : FlutterActivity() {
             when (istek) {
                 KAYDET -> yaz(adres)
                 SEC -> oku(adres)
+                EK_YEDEK_YERI -> {
+                    EkYedegi.sakla(this, adres)
+                    adres.toString()
+                }
                 else -> {
                     YedekYeri.sakla(this, adres)
                     adres.toString()
@@ -258,7 +349,36 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun arkadaYap(sonuc: MethodChannel.Result, islem: () -> String?) {
+    private fun ekSec(gorsel: Boolean, sonuc: MethodChannel.Result) {
+        // Fotoğraf seçici izin istemez, yalnızca seçilenleri verir.
+        val pencere = if (gorsel && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+                .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, EN_FAZLA_EK)
+        } else {
+            Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(if (gorsel) "image/*" else "*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        pencereAc(pencere, EK_SEC, sonuc)
+    }
+
+    private fun ekSecildi(kod: Int, veri: Intent?) {
+        val sonuc = dosyaSonucu ?: return
+        dosyaSonucu = null
+        val secilenler = veri?.clipData?.let { c -> List(c.itemCount) { c.getItemAt(it).uri } }
+            ?: listOfNotNull(veri?.data)
+        if (kod != RESULT_OK || secilenler.isEmpty()) return sonuc.success(null)
+        arkadaYap(sonuc) { ekleriKopyala(secilenler) }
+    }
+
+    private fun ekAc(dosya: String, tur: String): Boolean = try {
+        Ekler.acma(this, dosya, tur)?.let { startActivity(it) } != null
+    } catch (_: ActivityNotFoundException) {
+        false
+    }
+
+    private fun arkadaYap(sonuc: MethodChannel.Result, islem: () -> Any?) {
         thread {
             val cevap = runCatching(islem)
             Handler(Looper.getMainLooper()).post {
@@ -306,11 +426,16 @@ class MainActivity : FlutterActivity() {
             hedef.outputStream().use { cikis ->
                 val parca = ByteArray(64 * 1024)
                 var toplam = 0L
+                var sinir = EN_BUYUK
                 while (true) {
                     val n = akis.read(parca)
                     if (n < 0) break
+                    // Ek yedeği (.zip) büyüyebilir; ona yer yettiğince izin var.
+                    if (toplam == 0L && n > 1 && parca[0] == 'P'.code.toByte() && parca[1] == 'K'.code.toByte()) {
+                        sinir = maxOf(EN_BUYUK, cacheDir.usableSpace / 2)
+                    }
                     toplam += n
-                    if (toplam > EN_BUYUK) throw IOException("Dosya çok büyük")
+                    if (toplam > sinir) throw IOException("Dosya çok büyük")
                     cikis.write(parca, 0, n)
                 }
             }
@@ -363,6 +488,9 @@ class MainActivity : FlutterActivity() {
         const val SEC = 7102
         const val IZIN = 7103
         const val YEDEK_YERI = 7104
+        const val EK_SEC = 7105
+        const val EK_YEDEK_YERI = 7106
+        const val EN_FAZLA_EK = 10
         const val EN_BUYUK = 500L * 1024 * 1024
         const val EN_BUYUK_SOHBET = 200L * 1024 * 1024
     }

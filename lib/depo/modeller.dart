@@ -92,6 +92,37 @@ class Okuma {
 /// konuların adları.
 typedef KonuDuzeltmesi = ({String baslik, List<String> konular});
 
+/// Nota eklenen görüntü veya dosya.
+class Ek {
+  const Ek({
+    this.id = 0,
+    required this.dosya,
+    required this.ad,
+    required this.tur,
+    required this.boyut,
+  });
+
+  Ek.haritadan(Map<Object?, Object?> m)
+    : id = m['id'] as int? ?? 0,
+      dosya = m['dosya']! as String,
+      ad = m['ad']! as String,
+      tur = m['tur']! as String,
+      boyut = m['boyut']! as int;
+
+  /// Henüz nota bağlanmadıysa 0.
+  final int id;
+
+  /// Ekler klasöründeki ad, telefonun verdiği benzersiz değer.
+  final String dosya;
+
+  /// Kullanıcının gördüğü ad.
+  final String ad;
+  final String tur;
+  final int boyut;
+
+  bool get gorsel => tur.startsWith('image/') && tur != 'image/svg+xml';
+}
+
 class Not {
   const Not({
     required this.id,
@@ -101,6 +132,10 @@ class Not {
     required this.olusturma,
     required this.durumTarihi,
     this.toplu = 0,
+    this.ekler = const [],
+    this.silindi,
+    this.hatirlatma = const [],
+    this._hatirlatmaTarihi,
     required this.acildi,
     required this.konular,
     this.tur = Tur.not,
@@ -123,6 +158,26 @@ class Not {
 
   /// Sohbetten toplu aktarıldıysa aktarma anı (milisaniye), değilse 0.
   final int toplu;
+
+  final List<Ek> ekler;
+
+  /// Son silinenler'e atıldığı an, silinmediyse boş.
+  final DateTime? silindi;
+
+  /// Hatırlatmalar [hatirlatmaTarihi]'nden kaç gün sonra, küçükten büyüğe.
+  final List<int> hatirlatma;
+  final DateTime? _hatirlatmaTarihi;
+  DateTime get hatirlatmaTarihi => _hatirlatmaTarihi ?? durumTarihi;
+
+  /// Hatırlatma günlerinin tarihleri, saatsiz.
+  List<DateTime> get hatirlatmaGunleri => [
+    for (final g in hatirlatma)
+      DateTime(
+        hatirlatmaTarihi.year,
+        hatirlatmaTarihi.month,
+        hatirlatmaTarihi.day + g,
+      ),
+  ];
 
   /// Şimdiki duruma geçtiği an. Bekleme süresi buradan sayılır.
   final DateTime durumTarihi;
@@ -219,8 +274,14 @@ class Not {
       : gorunenMetin;
 
   /// Aramanın baktığı bütün yazılar.
-  String get aranacakMetin =>
-      [baslik, metin, ?link, ?okuma?.metin, ?yorum?.butunMetin].join(' ');
+  String get aranacakMetin => [
+    baslik,
+    metin,
+    ?link,
+    ?okuma?.metin,
+    ?yorum?.butunMetin,
+    for (final e in ekler) e.ad,
+  ].join(' ');
 
   int bekledigiGun(DateTime simdi) => _gunFarki(durumTarihi, simdi);
 
@@ -229,7 +290,8 @@ class Not {
 
   /// Listede en altta yazan "3 gündür bekliyor · Not" satırı.
   String altBilgi(DateTime simdi) =>
-      '${konuBekliyor ? 'Konu bekliyor' : _zaman(simdi)} · ${tur.ad}$_sure';
+      '${konuBekliyor ? 'Konu bekliyor' : _zaman(simdi)} · ${tur.ad}$_sure'
+      '${ekler.isEmpty ? '' : ', ${ekler.length} ek'}';
 
   /// Videoda ", 12 dk".
   String get _sure {

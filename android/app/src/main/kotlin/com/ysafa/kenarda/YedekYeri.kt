@@ -14,9 +14,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.util.AtomicFile
 import android.util.Base64
 import android.util.Log
+import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
@@ -125,6 +128,7 @@ object YedekYeri {
                 ayar.edit().putBoolean(AZALDI, true).commit()
                 return "azaldi"
             }
+            onemliyiEkle(baglam, kopya)
             val ozet = kopya.inputStream().use { ozet(it) }
             val yazi = Base64.encodeToString(ozet, Base64.NO_WRAP)
             val ayni = otomatik && ayar.getString(OZET, null) == yazi && dosyaDuruyor(baglam, adres)
@@ -151,7 +155,57 @@ object YedekYeri {
         val dokunma = DatabaseErrorHandler { }
         return SQLiteDatabase.openDatabase(kaynak.path, null, acik, dokunma).use { db ->
             db.execSQL("VACUUM INTO '${hedef.path.replace("'", "''")}'")
-            DatabaseUtils.queryNumEntries(db, "notlar").toInt()
+            // Son silinenler dosyada durur ama not sayısına girmez.
+            DatabaseUtils.queryNumEntries(db, "notlar", "silindi = 0").toInt()
+        }
+    }
+
+    // ---------- Önemli kayıtlarının şifreli kopyası ----------
+    // Kasa açıkken hazırlanır, yalnızca kullanıcının parolasıyla açılır.
+    // no_backup klasöründedir: Android'in kendi yedeğine girmez.
+
+    fun onemliYaz(baglam: Context, kutu: String, an: Long) {
+        synchronized(onemliKilidi) {
+            val dosya = onemliDosyasi(baglam)
+            val akis = dosya.startWrite()
+            try {
+                akis.write(JSONObject().put("an", an).put("kutu", kutu).toString().toByteArray())
+                dosya.finishWrite(akis)
+            } catch (h: IOException) {
+                dosya.failWrite(akis)
+                throw h
+            }
+        }
+        planla(baglam)
+    }
+
+    fun onemliSil(baglam: Context) {
+        synchronized(onemliKilidi) { onemliDosyasi(baglam).delete() }
+        planla(baglam)
+    }
+
+    /** Kopyanın ait olduğu değişikliğin anı, kopya yoksa null. */
+    fun onemliAni(baglam: Context): Long? = onemliOku(baglam)?.getLong("an")
+
+    /** Dosya bozuksa hata verir: Drive'daki sağlam yedek Önemli'siz ezilmesin. */
+    private fun onemliOku(baglam: Context): JSONObject? = synchronized(onemliKilidi) {
+        try {
+            JSONObject(String(onemliDosyasi(baglam).readFully()))
+        } catch (_: FileNotFoundException) {
+            null
+        }
+    }
+
+    private fun onemliDosyasi(baglam: Context) =
+        AtomicFile(File(baglam.noBackupFilesDir, "onemli-yedek.json"))
+
+    /** Tablonun adı ve biçimi "Dosyaya aktar"dakiyle aynıdır (aktarma.dart). */
+    private fun onemliyiEkle(baglam: Context, kopya: File) {
+        val kutu = onemliOku(baglam)?.getString("kutu") ?: return
+        val acik = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+        SQLiteDatabase.openDatabase(kopya.path, null, acik, DatabaseErrorHandler { }).use { db ->
+            db.execSQL("CREATE TABLE onemli_yedek (kutu TEXT NOT NULL)")
+            db.execSQL("INSERT INTO onemli_yedek VALUES (?)", arrayOf(kutu))
         }
     }
 
@@ -210,6 +264,7 @@ object YedekYeri {
 
     /** Aynı anda tek yazma. [planla] beklemez, ekran donmasın. */
     private val yazmaKilidi = Any()
+    private val onemliKilidi = Any()
 }
 
 /** Otomatik yedek. Başarısız olursa Android aralığı açarak yeniden dener. */

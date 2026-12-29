@@ -276,6 +276,28 @@ void main() {
       );
     });
 
+    test(
+      'tanımadığı ürüne "kurgusal" demesi atılıyor, uyarılar kalıyor',
+      () async {
+        const yanlis =
+            'Yazıda Opus 5.6, Astra, Gemini 4 Neon gibi gerçekte var olmayan '
+            'kurgusal yapay zeka model isimleri geçmektedir.';
+        const dogru = 'Yazar kendi kursunu tanıtıyor.';
+        expect(bilgisizUyarisiz(yanlis), isEmpty);
+        expect(bilgisizUyarisiz('$dogru $yanlis'), dogru);
+        for (final kalan in [
+          dogru,
+          '"En iyi model" iddiası kanıtsızdır.',
+          'Kurgusal bir hikâye anlatıyor.',
+          'Yazılımcıya gerek kalmadığı iddiası abartılı.',
+        ]) {
+          expect(bilgisizUyarisiz(kalan), kalan);
+        }
+        final y = await yorumla(_hep(metinYaniti(cevap({'dikkat': yanlis}))));
+        expect(y.dikkat, isEmpty);
+      },
+    );
+
     test('dayanağı olmayan fayda yazılmıyor', () async {
       Future<String> fayda(String dayanak) async => (await yorumla(
         _hep(

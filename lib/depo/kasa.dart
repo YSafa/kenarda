@@ -11,6 +11,7 @@ class OnemliKayit {
     required this.baslik,
     required this.metin,
     required this.tarih,
+    this.silindi,
   });
 
   factory OnemliKayit.jsondan(Map<String, Object?> j) => OnemliKayit(
@@ -18,6 +19,7 @@ class OnemliKayit {
     baslik: j['baslik']! as String,
     metin: j['metin']! as String,
     tarih: j['tarih']! as int,
+    silindi: j['silindi'] as int?,
   );
 
   final int id;
@@ -27,11 +29,23 @@ class OnemliKayit {
   /// Eklendiği an, milisaniye.
   final int tarih;
 
+  /// Son silinenler'e atıldığı an, milisaniye. Silinmediyse boş.
+  final int? silindi;
+
+  OnemliKayit _silinme(int? an) => OnemliKayit(
+    id: id,
+    baslik: baslik,
+    metin: metin,
+    tarih: tarih,
+    silindi: an,
+  );
+
   Map<String, Object?> toJson() => {
     'id': id,
     'baslik': baslik,
     'metin': metin,
     'tarih': tarih,
+    'silindi': ?silindi,
   };
 }
 
@@ -76,23 +90,49 @@ class KasaHatasi implements Exception {
 /// Önemli kayıtları. Kilit açıkken [kayitlar] doludur, kilitlenince silinir.
 /// Şifreleme ve parmak izi Android tarafındadır (Kasa.kt).
 class Kasa extends ChangeNotifier {
-  Kasa({this.simdi = DateTime.now});
+  Kasa({this.simdi = DateTime.now, this.saklamaGunu});
 
   final DateTime Function() simdi;
 
+  /// Silinen kayıt kaç gün saklanır, verilmezse 30.
+  final int Function()? saklamaGunu;
+
   List<OnemliKayit>? _kayitlar;
   var _degisti = 0;
+
+  /// Yedek parolasından türetilen anahtar. Kasanın içinde şifreli saklanır,
+  /// Drive yedeği kapalıysa null.
+  String? _yedekAnahtari;
+
+  /// Şifreli kopya hangi değişikliğe ait, bkz. [yedekGuncel].
+  int? _yedekAni;
   Future<void>? _acilis;
 
   bool get acik => _kayitlar != null;
 
+  /// Kayıtlar parolayla şifrelenip Drive'daki not yedeğine ekleniyor.
+  bool get yedekAcik => _yedekAnahtari != null;
+
+  /// Son değişiklik şifreli kopyaya girdi.
+  bool get yedekGuncel => _yedekAni == _degisti;
+
   /// En yeni kayıt üstte.
-  List<OnemliKayit> get kayitlar => [...?_kayitlar?.reversed];
+  List<OnemliKayit> get kayitlar => [
+    for (final k in _hepsi.reversed)
+      if (k.silindi == null) k,
+  ];
+
+  /// Silinip henüz kalıcı gitmemiş kayıtlar. Şifreli dosyada dururlar.
+  List<OnemliKayit> get silinenler => [
+    for (final k in _hepsi)
+      if (k.silindi != null) k,
+  ]..sort((a, b) => b.silindi! - a.silindi!);
+
+  List<OnemliKayit> get _hepsi => _kayitlar ?? const [];
 
   /// Son parolalı yedekten ([yedek], milisaniye) sonra değişiklik oldu.
   bool yedekEksik(String? yedek) =>
-      (_kayitlar?.isNotEmpty ?? false) &&
-      _degisti > (int.tryParse(yedek ?? '') ?? -1);
+      kayitlar.isNotEmpty && _degisti > (int.tryParse(yedek ?? '') ?? -1);
 
   /// Kilitliyse parmak izi sorar. Açılamazsa [KasaHatasi].
   Future<void> ac() async {
@@ -107,18 +147,76 @@ class Kasa extends ChangeNotifier {
           ? const <String, Object?>{}
           : (jsonDecode(metin) as Map).cast<String, Object?>();
       _degisti = j['degisti'] as int? ?? 0;
+      _yedekAnahtari = j['yedek'] as String?;
       _kayitlar = _listeden(j['kayitlar'] as List? ?? const []);
     } on Object {
       // İçeriğin kendisi hata yazısına girmesin.
       Sistem.kasaKilitle().ignore();
       throw const KasaHatasi(KasaSorunu.bozuk);
     }
+    await _suresiDolanlariSil();
+    if (yedekAcik) await _yarimYedegiTamamla();
     notifyListeners();
+  }
+
+  Future<void> _suresiDolanlariSil() async {
+    final sinir = simdi()
+        .subtract(Duration(days: saklamaGunu?.call() ?? 30))
+        .millisecondsSinceEpoch;
+    final kalan = [
+      for (final k in _hepsi)
+        if ((k.silindi ?? sinir) >= sinir) k,
+    ];
+    if (kalan.length == _hepsi.length) return;
+    try {
+      await _yaz(kalan, degisti: _degisti);
+    } on KasaHatasi {
+      // Yazılamazsa sonraki açılışta yeniden denenir.
+    }
+  }
+
+  /// Kopya geride kaldıysa (yazılırken uygulama kapandıysa) yeniden yazar.
+  Future<void> _yarimYedegiTamamla() async {
+    try {
+      _yedekAni = await Sistem.onemliYedekAni();
+    } on PlatformException {
+      _yedekAni = null;
+    }
+    if (acik && !yedekGuncel) await _kopyayiYaz();
+  }
+
+  /// Başarısız olursa kayıtlar etkilenmez, [yedekGuncel] false kalır ve
+  /// sonraki açılışta yeniden denenir.
+  Future<void> _kopyayiYaz() async {
+    final (anahtar, an) = (_yedekAnahtari, _degisti);
+    if (anahtar == null || !acik) return;
+    try {
+      await Sistem.onemliYedekYaz(anahtar, disaVer(), an);
+      _yedekAni = an;
+    } on PlatformException {
+      _yedekAni = null;
+    }
+  }
+
+  /// Drive yedeğini açar veya parolasını değiştirir. Kopya hazırlanamadıysa
+  /// false döner.
+  Future<bool> yedekAc(String parola) async {
+    final anahtar = await _dene(() => Sistem.yedekAnahtari(parola));
+    await ac();
+    await _yaz(_acikKayitlar, degisti: _degisti, yedek: (anahtar: anahtar));
+    return yedekGuncel;
+  }
+
+  Future<void> yedekKapat() async {
+    await _yaz(_acikKayitlar, degisti: _degisti, yedek: (anahtar: null));
+    await _dene(Sistem.onemliYedekSil);
   }
 
   void kilitle() {
     if (!acik) return;
     _kayitlar = null;
+    _yedekAnahtari = null;
+    _yedekAni = null;
     Sistem.kasaKilitle().ignore();
     notifyListeners();
   }
@@ -153,13 +251,21 @@ class Kasa extends ChangeNotifier {
           : k,
   ]);
 
-  Future<void> sil(int id) async =>
+  /// Son silinenler'e atar.
+  Future<void> sil(int id) => _silinmeYaz(id, simdi().millisecondsSinceEpoch);
+
+  Future<void> geriGetir(int id) => _silinmeYaz(id, null);
+
+  Future<void> _silinmeYaz(int id, int? an) async =>
+      _yaz([for (final k in _acikKayitlar) k.id == id ? k._silinme(an) : k]);
+
+  Future<void> kaliciSil(int id) async =>
       _yaz(_acikKayitlar.where((k) => k.id != id).toList());
 
   /// Yedek dosyasına konacak metin.
   String disaVer() => jsonEncode({
     'surum': 1,
-    'kayitlar': _acikKayitlar,
+    'kayitlar': [..._acikKayitlar.where((k) => k.silindi == null)],
   }, toEncodable: (k) => (k! as OnemliKayit).toJson());
 
   /// [disaVer] metnindeki eksik kayıtları ekler, var olana dokunmaz.
@@ -171,7 +277,13 @@ class Kasa extends ChangeNotifier {
     } on Object {
       throw const KasaHatasi(KasaSorunu.bozuk);
     }
-    final sonuc = [..._acikKayitlar];
+    // Dosyadan geri gelen kayıt Son silinenler'de de duruyorsa oradan kalkar.
+    final sonuc = [
+      for (final k in _acikKayitlar)
+        if (k.silindi == null ||
+            !gelen.any((g) => g.baslik == k.baslik && g.metin == k.metin))
+          k,
+    ];
     final once = sonuc.length;
     for (final k in gelen) {
       if (sonuc.any((v) => v.baslik == k.baslik && v.metin == k.metin)) {
@@ -212,11 +324,18 @@ class Kasa extends ChangeNotifier {
   ];
 
   /// Önce telefona yazar; yazılamazsa ekrandaki liste değişmez.
-  Future<void> _yaz(List<OnemliKayit> yeni, {int? degisti}) async {
+  /// [yedek] verilirse yedek anahtarını da değiştirir.
+  Future<void> _yaz(
+    List<OnemliKayit> yeni, {
+    int? degisti,
+    ({String? anahtar})? yedek,
+  }) async {
+    final anahtar = yedek == null ? _yedekAnahtari : yedek.anahtar;
     final an = degisti ?? simdi().millisecondsSinceEpoch;
     final metin = jsonEncode({
       'surum': 1,
       'degisti': an,
+      'yedek': ?anahtar,
       'kayitlar': yeni,
     }, toEncodable: (k) => (k! as OnemliKayit).toJson());
     await _dene(() => Sistem.kasaYaz(metin));
@@ -224,6 +343,8 @@ class Kasa extends ChangeNotifier {
     if (!acik) return;
     _kayitlar = yeni;
     _degisti = an;
+    _yedekAnahtari = anahtar;
+    await _kopyayiYaz();
     notifyListeners();
   }
 

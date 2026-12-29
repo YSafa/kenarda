@@ -9,7 +9,9 @@ import '../simgeler.dart';
 import '../sistem.dart';
 import '../tema.dart';
 import '../yorum/yorum.dart';
+import 'ekler.dart';
 import 'hatirlatma_bolumu.dart';
+import 'hatirlatma_secici.dart';
 import 'konu_secici.dart';
 import 'not.dart';
 import 'ozet_gorunumu.dart';
@@ -44,7 +46,19 @@ class KonuSecEkrani extends StatefulWidget {
 
 class _KonuSecEkraniState extends State<KonuSecEkrani> {
   final _secim = KonuSecimi();
+
+  /// Kullanıcı değiştirmediyse boş.
+  List<int>? _gunler;
+
+  /// Yalnızca ekli notta: yapay zekâ görüntüye başlık yazmaz.
+  TextEditingController? _baslik;
   String? _uyari;
+
+  @override
+  void dispose() {
+    _baslik?.dispose();
+    super.dispose();
+  }
 
   Future<void> _kaydet() async {
     if (_secim.bos) {
@@ -53,7 +67,12 @@ class _KonuSecEkraniState extends State<KonuSecEkrani> {
     }
     final gezgin = Navigator.of(context);
     final depo = DepoKapsami.oku(context);
-    await depo.konuSec(widget.notId, await _secim.kaydet(depo));
+    if (_baslik case final b?) await depo.baslikYaz(widget.notId, b.text);
+    await depo.konuSec(
+      widget.notId,
+      await _secim.kaydet(depo),
+      hatirlatma: _gunler ?? depo.varsayilanGunler,
+    );
     if (mounted) await hatirlatmaIzniSor(context);
     gezgin.pop();
   }
@@ -96,7 +115,33 @@ class _KonuSecEkraniState extends State<KonuSecEkrani> {
           ),
           const SizedBox(height: 20),
           if (widget.bildirim case final yazi?) Bildirim(yazi),
-          _Onizleme(not),
+          if (not.ekler.isEmpty)
+            _Onizleme(not)
+          else ...[
+            EkListesi(
+              not.ekler,
+              onTap: (e) => e.gorsel
+                  ? ekranAc<void>(context, EkEkrani(e))
+                  : Sistem.ekAc(e),
+            ),
+            const SizedBox(height: 12),
+            Yuzey(
+              renk: Renkler.kart,
+              kose: 20,
+              dolgu: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+              child: TextField(
+                controller: _baslik ??= TextEditingController(text: not.baslik),
+                textCapitalization: TextCapitalization.sentences,
+                style: baslikYazisi(20, 25),
+                decoration: const InputDecoration(
+                  hintText: 'Başlık yaz',
+                  hintStyle: TextStyle(color: Renkler.ikincil),
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           if (nottakiHassasBilgi(not) case final tur?) ...[
             OnemliyeTasi(not, tur),
@@ -110,6 +155,10 @@ class _KonuSecEkraniState extends State<KonuSecEkrani> {
         ],
         alt: [
           if (_uyari case final uyari?) Uyari(uyari),
+          HatirlatmaSatiri(
+            _gunler ?? DepoKapsami.of(context).varsayilanGunler,
+            onDegisti: (g) => setState(() => _gunler = g),
+          ),
           GenisDugme('Kaydet', onTap: _kaydet),
           if (!widget.paylasimdan) ...[
             const SizedBox(height: 10),

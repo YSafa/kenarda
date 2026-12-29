@@ -36,8 +36,25 @@
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="text/plain"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="application/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
+        <!-- Eki başka uygulamada açmak için; dosya başına geçici izinle. -->
+        <provider
+            android:name=".EkSaglayici"
+            android:authorities="${applicationId}.ekler"
+            android:exported="false"
+            android:grantUriPermissions="true"/>
+        <service
+            android:name=".EkYedekIsi"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
         <!-- Hatırlatma alarmı. Android alarmları kapanınca ve güncellenince siler. -->
         <receiver
             android:name=".HatirlatmaAlici"

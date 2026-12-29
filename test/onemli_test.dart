@@ -11,6 +11,7 @@ import 'package:kenarda/ekranlar/onemli_duzenle.dart';
 import 'package:kenarda/ekranlar/onemliye_tasi.dart';
 import 'package:kenarda/main.dart';
 import 'package:kenarda/parcalar.dart';
+import 'package:kenarda/sistem.dart';
 import 'package:kenarda/tema.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -99,6 +100,94 @@ void main() {
         expect(sistem.kasa, '{yarım');
       },
     );
+
+    group('Drive yedeği', () {
+      Future<List<String>?> kopyada(String parola) async {
+        final metin = await Sistem.parolaylaCoz(
+          parola,
+          sistem.onemliYedek!.kutu,
+        );
+        if (metin == null) return null;
+        final j = jsonDecode(metin) as Map;
+        return [
+          for (final k in j['kayitlar'] as List) (k as Map)['baslik'] as String,
+        ];
+      }
+
+      test(
+        'açılınca her değişiklik parolayla şifreli kopyaya giriyor',
+        () async {
+          await kasa.ac();
+          await kasa.ekle(baslik: 'A', metin: 'bir');
+          expect(sistem.onemliYedek, isNull);
+          expect(await kasa.yedekAc('uzun parola'), isTrue);
+          expect(await kopyada('uzun parola'), ['A']);
+          expect(await kopyada('yanlış'), isNull);
+          saat = saat.add(const Duration(minutes: 1));
+          await kasa.ekle(baslik: 'B', metin: 'iki');
+          expect(await kopyada('uzun parola'), ['A', 'B']);
+          await kasa.sil(1);
+          expect(await kopyada('uzun parola'), ['B']);
+
+          // Kilitlenip açılınca ayar duruyor, parola yeniden sorulmuyor.
+          kasa.kilitle();
+          expect(kasa.yedekAcik, isFalse);
+          final yeni = Kasa(simdi: () => saat);
+          await yeni.ac();
+          expect(yeni.yedekAcik, isTrue);
+          saat = saat.add(const Duration(minutes: 1));
+          await yeni.ekle(baslik: 'C', metin: 'üç');
+          expect(await kopyada('uzun parola'), ['B', 'C']);
+
+          await yeni.yedekAc('başka parola');
+          expect(await kopyada('uzun parola'), isNull);
+          expect(await kopyada('başka parola'), ['B', 'C']);
+        },
+      );
+
+      test('kopyaya anahtar girmiyor', () async {
+        await kasa.ac();
+        await kasa.ekle(baslik: 'A', metin: 'bir');
+        await kasa.yedekAc('uzun parola');
+        expect(kasa.disaVer(), isNot(contains('anahtar')));
+        expect(sistem.kasa, contains('anahtar:'));
+      });
+
+      test('kopya yazılamazsa kayıt duruyor, açılınca tamamlanıyor', () async {
+        await kasa.ac();
+        await kasa.yedekAc('uzun parola');
+        saat = saat.add(const Duration(minutes: 1));
+        sistem.onemliYedekHatasi = true;
+        await kasa.ekle(baslik: 'A', metin: 'bir');
+        expect(kasa.kayitlar, hasLength(1));
+        expect(kasa.yedekGuncel, isFalse);
+        kasa.kilitle();
+        sistem.onemliYedekHatasi = false;
+        await kasa.ac();
+        expect(kasa.yedekGuncel, isTrue);
+        expect(await kopyada('uzun parola'), ['A']);
+      });
+
+      test('kapatılınca kopya siliniyor, sıfırlanınca duruyor', () async {
+        await kasa.ac();
+        await kasa.ekle(baslik: 'A', metin: 'bir');
+        await kasa.yedekAc('uzun parola');
+        await kasa.sifirla();
+        // Tek kurtarma yolu bu kopya olabilir.
+        expect(await kopyada('uzun parola'), ['A']);
+        await kasa.ac();
+        expect(kasa.yedekAcik, isFalse);
+        await kasa.ekle(baslik: 'Yeni', metin: 'x');
+        expect(await kopyada('uzun parola'), ['A']);
+        await kasa.yedekAc('uzun parola');
+        await kasa.yedekKapat();
+        expect(sistem.onemliYedek, isNull);
+        expect(kasa.kayitlar, hasLength(1));
+        kasa.kilitle();
+        await kasa.ac();
+        expect(kasa.yedekAcik, isFalse);
+      });
+    });
 
     test('yedekten sonra değişen kayıt yedeksiz sayılıyor', () async {
       await kasa.ac();
@@ -230,6 +319,45 @@ void main() {
       expect(sistem.kasaAcik, isFalse);
       expect(sistem.gizliEkran, isFalse);
       expect(sistem.kasaSorulan, 1);
+    });
+
+    testWidgets('Drive yedeği parolayla açılıyor, kapatılıyor', (t) async {
+      await kasa.ac();
+      await kasa.ekle(baslik: 'IBAN', metin: iban);
+      kasa.kilitle();
+      final depo = (await t.runAsync(bosDepo))!;
+      Future<void> yenidenAc() async {
+        await t.pumpWidget(const SizedBox());
+        await uygulamaAc(t, depo: depo);
+        await onemliyiAc(t);
+      }
+
+      Future<void> yaziyaBas(String yazi) => bas(t, find.text(yazi));
+
+      await yenidenAc();
+      await yaziyaBas("Drive'a da yedekle");
+      expect(find.textContaining('Önce Ayarlar'), findsOneWidget);
+      expect(kasa.yedekAcik, isFalse);
+
+      await Sistem.yedekYeriSec('x');
+      await yenidenAc();
+      await yaziyaBas("Drive'a da yedekle");
+      await t.enterText(find.byType(TextField).first, 'kısa');
+      await t.enterText(find.byType(TextField).last, 'kısa');
+      await yaziyaBas('Tamam');
+      expect(find.textContaining('En az 10 karakter olmalı'), findsOneWidget);
+      await t.enterText(find.byType(TextField).first, 'uzun bir parola');
+      await t.enterText(find.byType(TextField).last, 'uzun bir parola');
+      await yaziyaBas('Tamam');
+      expect(find.textContaining('yedeğe eklendi'), findsOneWidget);
+      expect(find.textContaining('güncel yedeği yok'), findsNothing);
+      expect(kasa.yedekAcik, isTrue);
+      expect(sistem.onemliYedek!.kutu, isNot(contains('IBAN')));
+
+      await yaziyaBas('Drive yedeği açık');
+      await yaziyaBas('Drive yedeğini kapat');
+      expect(sistem.onemliYedek, isNull);
+      expect(find.textContaining('yalnızca bu telefonda'), findsOneWidget);
     });
 
     testWidgets('hiçbir boyutta taşmıyor, dokunma alanları yeterli', (t) async {

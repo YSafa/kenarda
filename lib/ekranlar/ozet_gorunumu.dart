@@ -230,7 +230,17 @@ class OnemliAnlar extends StatelessWidget {
                       ).copyWith(color: Renkler.sari),
                     ),
                   ),
-                  Expanded(child: Text(yazi, style: metinYazisi(16, 23))),
+                  Expanded(
+                    // Dokununca video açılır, basılı tutunca yazı seçilir.
+                    child: link == null
+                        ? Text(yazi, style: metinYazisi(16, 23))
+                        : SelectableText(
+                            yazi,
+                            style: metinYazisi(16, 23),
+                            onTap: () =>
+                                Sistem.linkAc(videoAniLinki(link!, saniye)),
+                          ),
+                  ),
                 ],
               ),
             ),
@@ -258,8 +268,8 @@ class FaydaKutusu extends StatelessWidget {
       color: Renkler.sari,
       borderRadius: BorderRadius.circular(buyuk ? 20 : 16),
     ),
-    child: DefaultTextStyle.merge(
-      style: const TextStyle(color: Renkler.koyuMetin),
+    child: RenkliSecim(
+      Renkler.koyuMetin,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 4,
@@ -270,7 +280,10 @@ class FaydaKutusu extends StatelessWidget {
                 ? metinYazisi(17, 24, kalin: true)
                 : metinYazisi(14, 20, kalin: true),
           ),
-          Text(fayda, style: buyuk ? metinYazisi(17, 25) : metinYazisi(16, 23)),
+          SelectableText(
+            fayda,
+            style: buyuk ? metinYazisi(17, 25) : metinYazisi(16, 23),
+          ),
         ],
       ),
     ),
@@ -297,7 +310,7 @@ class _DikkatKutusu extends StatelessWidget {
           'Dikkat',
           style: metinYazisi(17, 24, kalin: true).copyWith(color: Renkler.sari),
         ),
-        Text(dikkat, style: metinYazisi(17, 25)),
+        LinkliMetin(dikkat, stil: metinYazisi(17, 25)),
       ],
     ),
   );

@@ -272,16 +272,33 @@ class Kasa(private val ekran: Activity) {
         private fun yazi(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
 
         /** Yedek dosyasına konacak, yalnızca parolayla açılan metin. Yavaştır. */
-        fun parolaylaSifrele(parola: String, metin: String): String {
+        fun parolaylaSifrele(parola: String, metin: String): String =
+            anahtarlaSifrele(yedekAnahtari(parola), metin)
+
+        /**
+         * Paroladan türetilen anahtar. Yalnızca kasanın içinde saklanır; parola
+         * yeniden sorulmadan yedek kutusu bununla yenilenir. Yavaştır.
+         */
+        fun yedekAnahtari(parola: String): String {
             val tuz = rastgele(16)
-            val anahtar = paroladanAnahtar(parola, tuz, TUR)
+            return JSONObject()
+                .put("tur", TUR)
+                .put("tuz", yazi(tuz))
+                .put("anahtar", yazi(paroladanAnahtar(parola, tuz, TUR)))
+                .toString()
+        }
+
+        /** [parolaylaCoz] ile açılan kutu. Anahtarın kendisi kutuya girmez. */
+        fun anahtarlaSifrele(yedekAnahtari: String, metin: String): String {
+            val j = JSONObject(yedekAnahtari)
+            val anahtar = Base64.decode(j.getString("anahtar"), Base64.NO_WRAP)
             val duz = metin.toByteArray(Charsets.UTF_8)
             val (iv, veri) = sifrele(anahtar, duz)
             check(coz(anahtar, iv, veri).contentEquals(duz))
             return JSONObject()
                 .put("surum", 1)
-                .put("tur", TUR)
-                .put("tuz", yazi(tuz))
+                .put("tur", j.getInt("tur"))
+                .put("tuz", j.getString("tuz"))
                 .put("iv", yazi(iv))
                 .put("veri", yazi(veri))
                 .toString()

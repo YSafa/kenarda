@@ -6,6 +6,7 @@ import '../hatirlatma.dart';
 import '../parcalar.dart';
 import '../sistem.dart';
 import '../tema.dart';
+import 'hatirlatma_secici.dart';
 
 /// Bildirim iznini nedenini yazarak bir kez sorar, not kaydedilince çağrılır.
 Future<void> hatirlatmaIzniSor(BuildContext context) async {
@@ -21,7 +22,7 @@ Future<void> hatirlatmaIzniSor(BuildContext context) async {
     context,
     baslik: 'Unutursan hatırlatayım mı?',
     aciklama:
-        'Bakmadığın notu 3. ve 10. gününde hatırlatırım, sonra susarım. Günde '
+        'Bakmadığın notu seçtiğin günlerde hatırlatırım, sonra susarım. Günde '
         'en fazla bir bildirim gelir. Android bunun için izin ister.',
     onay: 'Hatırlat',
   );
@@ -113,9 +114,11 @@ class HatirlatmaBolumu extends StatelessWidget {
           Text(
             dakika == null
                 ? 'Kapalı. Bakmadığın notlar için bildirim gelmez.'
-                : 'Bakmadığın not 3. ve 10. gününde, saat '
-                      '${saatYazisi(dakika)} civarında hatırlatılır. Android '
-                      'bir saat kadar geciktirebilir.',
+                : 'Bildirimler saat ${saatYazisi(dakika)} civarında gelir, '
+                      'Android bir saat kadar geciktirebilir. Yeni notta '
+                      'kendiliğinden seçili gelen: '
+                      '${gunlerYazisi(depo.varsayilanGunler).toLowerCase()}. '
+                      'Kaydederken değiştirebilirsin.',
             style: ikincil,
           ),
           if (dakika != null) ...[
@@ -131,6 +134,20 @@ class HatirlatmaBolumu extends StatelessWidget {
               'engelleyebilir. Telefonun ayarlarında Pil > Arka plan kullanım '
               'sınırları bölümünden Kenarda\'yı asla uyumayan uygulamalara ekle.',
               style: ikincil,
+            ),
+            GenisDugme(
+              'Seçili gelen günleri değiştir',
+              koyu: true,
+              onTap: () async {
+                final yeni = await hatirlatmaSec(
+                  context,
+                  depo.varsayilanGunler,
+                  baslik: 'Yeni notlarda seçili gelsin',
+                  tarihli: false,
+                );
+                if (yeni == null) return;
+                await depo.ayarYaz(Ayar.hatirlatmaGunleri, gunleriYaz(yeni));
+              },
             ),
             GenisDugme(
               'Saati değiştir',
@@ -150,7 +167,7 @@ class HatirlatmaBolumu extends StatelessWidget {
   }
 }
 
-/// Nottaki "3. ve 10. günde hatırlatırım" yazısı.
+/// Nottaki hatırlatma satırı; hatırlatılamayacaksa nedeni.
 class HatirlatmaYazisi extends StatelessWidget {
   const HatirlatmaYazisi(this.not, {super.key});
 
@@ -158,23 +175,22 @@ class HatirlatmaYazisi extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final depo = DepoKapsami.of(context);
-    final acik = hatirlatmaSaati(depo) != null;
-    final gun = not.bekledigiGun(depo.simdi());
-    return _IzinliYapi(
-      (izin, _) => Text(switch (not.durum) {
+    final acik = hatirlatmaSaati(DepoKapsami.of(context)) != null;
+    return _IzinliYapi((izin, _) {
+      final yazi = switch (not.durum) {
         Durum.denendi => 'Denedin, artık hatırlatmam.',
         Durum.arsiv => 'Arşivde duruyor, aramada çıkar.',
         Durum.bakilacak when !acik =>
           'Hatırlatma kapalı, Ayarlar\'dan açabilirsin.',
-        Durum.bakilacak when gun >= hatirlatmaGunleri.last =>
-          '$gun gündür bekliyor, artık hatırlatmam.',
         Durum.bakilacak when izin == false => 'Bildirim izni olmadığı için hatırlatamam. Ayarlar\'dan verebilirsin.',
-        Durum.bakilacak when gun >= hatirlatmaGunleri.first =>
-          'Bakmazsan 10. günde bir kez daha hatırlatırım, sonra susarım.',
-        Durum.bakilacak =>
-          'Bakmazsan 3. ve 10. günde hatırlatırım, sonra susarım.',
-      }, style: metinYazisi(15, 22).copyWith(color: Renkler.ikincil)),
-    );
+        Durum.bakilacak => null,
+      };
+      return yazi == null
+          ? NotHatirlatmasi(not)
+          : Text(
+              yazi,
+              style: metinYazisi(15, 22).copyWith(color: Renkler.ikincil),
+            );
+    });
   }
 }

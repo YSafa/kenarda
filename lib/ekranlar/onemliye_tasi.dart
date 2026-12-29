@@ -121,7 +121,13 @@ class _OnemliyeTasiState extends State<OnemliyeTasi> {
             ).copyWith(color: Renkler.sari),
           ),
         ),
-      GenisDugme('Önemli\'ye taşı', koyu: true, onTap: _tasi),
+      if (widget.not.ekler.isEmpty)
+        GenisDugme('Önemli\'ye taşı', koyu: true, onTap: _tasi)
+      else
+        Text(
+          'Önemli yalnızca yazı saklar. Taşımak için önce ekleri kaldır.',
+          style: metinYazisi(15, 21).copyWith(color: Renkler.ikincil),
+        ),
     ],
   );
 }

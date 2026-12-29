@@ -7,9 +7,6 @@ import 'depo/depo.dart';
 import 'depo/modeller.dart';
 import 'yorum/hassas.dart';
 
-/// Bir not kaçıncı günlerinde hatırlatılır.
-const hatirlatmaGunleri = [3, 10];
-
 /// Gece yarısından dakika: 19.00.
 const varsayilanHatirlatma = 19 * 60;
 
@@ -21,6 +18,38 @@ int? hatirlatmaSaati(Depo depo) => switch (depo.ayar(Ayar.hatirlatma)) {
   'kapali' => null,
   final s => int.tryParse(s) ?? varsayilanHatirlatma,
 };
+
+/// "Yarın", "3 gün sonra", "2 hafta sonra".
+String gunYazisi(int gun) => gun == 1
+    ? 'Yarın'
+    : gun % 7 == 0 && gun <= 28
+    ? '${gun ~/ 7} hafta sonra'
+    : '$gun gün sonra';
+
+/// "3 gün, 1 hafta ve 2 hafta sonra"; boşsa "Hatırlatma yok".
+String gunlerYazisi(List<int> gunler) {
+  if (gunler.isEmpty) return 'Hatırlatma yok';
+  final yazilar = [for (final g in gunler) gunYazisi(g)];
+  if (yazilar.length == 1) return yazilar.single;
+  final kisa = [
+    for (final y in yazilar.take(yazilar.length - 1))
+      y.replaceFirst(' sonra', ''),
+  ];
+  return '${kisa.join(', ')} ve ${yazilar.last.toLowerCase()}';
+}
+
+const _aylar = [
+  'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', //
+  'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
+];
+const _gunler = [
+  'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', //
+  'Cuma', 'Cumartesi', 'Pazar',
+];
+
+/// "1 Ocak Cuma"
+String tarihYazisi(DateTime t) =>
+    '${t.day} ${_aylar[t.month - 1]} ${_gunler[t.weekday - 1]}';
 
 String saatYazisi(int dakika) =>
     '${'${dakika ~/ 60}'.padLeft(2, '0')}.${'${dakika % 60}'.padLeft(2, '0')}';
@@ -35,14 +64,12 @@ Map<String, Object?> hatirlatmaPlani(Depo depo) {
   if (dakika != null) {
     for (final n in depo.notlar) {
       if (n.durum != Durum.bakilacak || n.konuBekliyor) continue;
-      final t = n.durumTarihi;
-      for (final g in hatirlatmaGunleri) {
-        final gun = DateTime(t.year, t.month, t.day + g);
+      for (final gun in n.hatirlatmaGunleri) {
         if (gun.isBefore(bugun)) continue;
         (gunler[gun] ??= []).add({
           'id': n.id,
           'baslik': _bildirimBasligi(n),
-          'gun': g,
+          'gun': n.bekledigiGun(gun),
         });
       }
     }

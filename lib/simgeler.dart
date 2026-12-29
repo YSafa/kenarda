@@ -18,6 +18,7 @@ enum Simge {
   ucNokta,
   tik,
   ayar,
+  eksi,
 }
 
 class SimgeCizimi extends StatelessWidget {
@@ -80,6 +81,8 @@ class _SimgeCizer extends CustomPainter {
           ..moveTo(15, 5)
           ..lineTo(8, 12)
           ..lineTo(15, 19);
+      case Simge.eksi:
+        _cizgi(p, 5, 12, 19, 12);
       case Simge.arti:
         _cizgi(p, 12, 5, 12, 19);
         _cizgi(p, 5, 12, 19, 12);

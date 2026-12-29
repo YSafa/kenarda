@@ -95,7 +95,7 @@ class _ParolaPenceresiState extends State<_ParolaPenceresi> {
               ? 'En az $enKisaParola karakter, birkaç kelimelik bir cümle '
                     'olabilir. Unutursan bu kayıtlar dosyadan açılamaz, '
                     'telefondan ayrı bir yere yaz.'
-              : 'Bu dosyayı aktarırken belirlediğin parola.',
+              : 'Yedek için belirlediğin parola.',
         ),
         _alan(_parola, 'Parola', hata: _hata),
         if (widget.yeni) _alan(_tekrar, 'Parola, yeniden'),

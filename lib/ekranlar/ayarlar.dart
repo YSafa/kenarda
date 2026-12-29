@@ -8,6 +8,7 @@ import '../tema.dart';
 import '../yorum/anahtar.dart';
 import '../yorum/hassas.dart';
 import 'hatirlatma_bolumu.dart';
+import 'silinenler.dart';
 import 'toplu_aktar.dart';
 import 'yedek_bolumu.dart';
 
@@ -84,7 +85,8 @@ class _AyarlarEkraniState extends State<AyarlarEkrani> {
   @override
   Widget build(BuildContext context) {
     final yonetici = AnahtarKapsami.of(context);
-    final gecersiz = DepoKapsami.of(context).ayar(Ayar.anahtarGecersiz) != null;
+    final depo = DepoKapsami.of(context);
+    final gecersiz = depo.ayar(Ayar.anahtarGecersiz) != null;
     final ikincil = metinYazisi(15, 21).copyWith(color: Renkler.ikincil);
     return Sayfa(
       govde: [
@@ -167,6 +169,20 @@ class _AyarlarEkraniState extends State<AyarlarEkrani> {
         const SizedBox(height: 28),
         const HatirlatmaBolumu(),
         const SizedBox(height: 28),
+        Text('Son silinenler', style: metinYazisi(17, 24, kalin: true)),
+        const SizedBox(height: 4),
+        Text(
+          'Sildiğin notlar ${depo.saklamaGunu} gün saklanır. Şu an '
+          '${depo.silinenler.length} not var.',
+          style: ikincil,
+        ),
+        const SizedBox(height: 12),
+        GenisDugme(
+          'Son silinenleri aç',
+          koyu: true,
+          onTap: () => ekranAc<void>(context, const SilinenlerEkrani()),
+        ),
+        const SizedBox(height: 28),
         const YedekBolumu(),
         const SizedBox(height: 28),
         const WhatsappBolumu(),
@@ -177,7 +193,7 @@ class _AyarlarEkraniState extends State<AyarlarEkrani> {
           'Paylaştığın tweetin metni ve görselleri, web sayfasının metni, '
           'YouTube videosunun linki, başlığı ve açıklaması, konu '
           'adların, ilgi alanın ve konusunu değiştirdiğin son 15 '
-          'notun özet başlığı. Düz notların, kendi notların ve Önemli kayıtların gitmez. Web '
+          'notun özet başlığı. Düz notların, kendi notların, ekler ve Önemli kayıtların gitmez. Web '
           'sayfasındaki telefon numaraları silinir. Google, ücretsiz '
           'kullanımda gönderilenleri ürünlerini geliştirmek için kullanabilir. '
           'Ayrıntılı özette Google isteği sonuç hazır olana kadar saklar, '

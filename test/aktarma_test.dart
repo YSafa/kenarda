@@ -403,6 +403,47 @@ void main() {
       expect(find.text('Ayarlar'), findsOneWidget);
     });
 
+    testWidgets('ekler ayrı dosyaya yedekleniyor, zip geri yükleniyor', (
+      t,
+    ) async {
+      final d = (await t.runAsync(bosDepo))!;
+      await ac(t, d);
+      // Eki olmayana bu bölüm gösterilmez.
+      expect(find.text('Eklerin yedeği'), findsNothing);
+      await t.runAsync(
+        () => d.ekle(
+          baslik: 'Ekli',
+          metin: '',
+          konuIdleri: {1},
+          ekler: const [
+            Ek(dosya: 'a.png', ad: 'a.png', tur: 'image/png', boyut: 1),
+          ],
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.textContaining('Notlarında 1 ek var'), findsOneWidget);
+      Future<void> kaydirBas(String yazi) async {
+        await t.ensureVisible(find.text(yazi));
+        await t.pumpAndSettle();
+        await bas(t, yazi);
+      }
+
+      await kaydirBas("Ekleri Drive'a yedekle");
+      expect(find.textContaining('Son yedek:'), findsOneWidget);
+      expect(find.textContaining('Ekler yedeklendi'), findsOneWidget);
+
+      sistem.secilenDosya = (File(
+        '${klasor.path}/z',
+      )..writeAsStringSync('PK zip gibi')).path;
+      await kaydirBas('Dosyadan geri yükle');
+      expect(find.text('1 ek geri yüklendi.'), findsOneWidget);
+      expect(File('${klasor.path}/z').existsSync(), isFalse);
+
+      await kaydirBas('Ek yedeğini kapat');
+      await bas(t, 'Kapat');
+      expect(sistem.ekYedekYeri, isNull);
+    });
+
     testWidgets('yanlış dosyada nedeni yazıyor', (t) async {
       final d = (await t.runAsync(bosDepo))!;
       await ac(t, d);

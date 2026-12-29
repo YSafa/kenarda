@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../depo/depo.dart';
@@ -7,6 +8,8 @@ import '../simgeler.dart';
 import '../sistem.dart';
 import '../tema.dart';
 import 'onemli_duzenle.dart';
+import 'parola.dart';
+import 'silinenler.dart';
 
 /// Tasarımdaki kart renkleri.
 const _renkler = [
@@ -48,6 +51,140 @@ class _OnemliEkraniState extends State<OnemliEkrani> {
   /// Parmak izi yalnızca ekran ilk açılınca kendiliğinden sorulur.
   /// Çıkarken veya arka plandan dönünce düğme beklenir.
   var _acildi = false;
+
+  /// Drive yedeğinin yeri, seçilmediyse null.
+  YedekYeri? _yer;
+  var _mesgul = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _yeriOku();
+  }
+
+  Future<void> _yeriOku() async {
+    final yer = await Sistem.yedekYeriDurumu();
+    if (mounted) setState(() => _yer = yer);
+  }
+
+  Future<void> _driveYedegi() async {
+    if (_mesgul) return;
+    final kasa = KasaKapsami.oku(context);
+    if (kasa.yedekAcik) {
+      final kapat = await alttanSec<bool>(
+        context,
+        baslik: 'Önemli\'nin Drive yedeği',
+        aciklama:
+            'Yeni parola belirlersen Drive\'daki yedek de onunla açılır. '
+            'Kapatırsan kayıtların Drive\'daki yedekten çıkar, telefonda durur.',
+        secenekler: (sec) => [
+          GenisDugme(
+            'Yeni parola belirle',
+            koyu: true,
+            onTap: () => sec(false),
+          ),
+          GenisDugme(
+            'Drive yedeğini kapat',
+            koyu: true,
+            onTap: () => sec(true),
+          ),
+        ],
+      );
+      if (kapat == null) return;
+      if (kapat) {
+        return _calistir(() async {
+          await kasa.ac();
+          await kasa.yedekKapat();
+          return 'Drive yedeği kapandı. Kayıtların yalnızca bu telefonda.';
+        });
+      }
+    } else {
+      if (_yer == null) {
+        setState(
+          () => _haber =
+              'Önce Ayarlar\'dan "Drive\'a otomatik yedekle"yi aç, sonra buraya '
+              'dön.',
+        );
+        return;
+      }
+      // Bölüm sıfırlandıysa eski kayıtlar yalnızca bu kopyada olabilir.
+      if (await Sistem.onemliYedekAni() != null) {
+        if (!mounted) return;
+        final onay = await onaySor(
+          context,
+          baslik: 'Eski yedeğin üstüne yazılsın mı?',
+          aciklama:
+              'Drive\'daki yedekte daha önceki Önemli kayıtların duruyor. Geri '
+              'almadıysan vazgeç, önce Ayarlar\'dan "Dosyadan geri yükle"yi '
+              'kullan.',
+          onay: 'Üstüne yaz',
+        );
+        if (!onay) return;
+      }
+    }
+    if (!mounted) return;
+    final parola = await yeniParolaSor(context);
+    if (parola == null) return;
+    await _calistir(() async {
+      if (!await kasa.yedekAc(parola)) {
+        return 'Şifreli kopya hazırlanamadı. Önemli\'yi yeniden açınca bir daha '
+            'denenecek.';
+      }
+      try {
+        if (await Sistem.simdiYedekle()) {
+          return 'Önemli kayıtların şifrelenip yedeğe eklendi ve kontrol edildi.';
+        }
+        return 'Şifreli kopya hazır ama not yedeği durmuş. Ayarlar\'daki Yedek '
+            'bölümüne bak.';
+      } on PlatformException {
+        return 'Şifreli kopya hazır. Drive\'a şu an ulaşılamadı, internet '
+            'gelince kendiliğinden yazılacak.';
+      }
+    });
+  }
+
+  Future<void> _calistir(Future<String> Function() islem) async {
+    setState(() {
+      _mesgul = true;
+      _haber = 'Bekle, hazırlanıyor.';
+    });
+    String haber;
+    try {
+      haber = await islem();
+    } on KasaHatasi catch (h) {
+      haber = '${h.sorun.yazi} İşlem tamamlanmadı.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _mesgul = false;
+      _haber = haber;
+    });
+    await _yeriOku();
+  }
+
+  /// Yedeğin durumu, sorun yoksa sarı değildir.
+  (String, bool) _yedekYazisi(Kasa kasa) {
+    if (kasa.yedekAcik) {
+      if (_yer == null) {
+        return ('Drive yedeği kapalı. Ayarlar\'dan yeniden aç.', true);
+      }
+      if (!kasa.yedekGuncel) {
+        return (
+          'Son değişiklik yedeğe giremedi. Yeniden açınca denenecek.',
+          true,
+        );
+      }
+      return ('Parolanla şifrelenip Drive\'daki yedeğine ekleniyor.', false);
+    }
+    if (kasa.yedekEksik(DepoKapsami.of(context).ayar(Ayar.onemliYedek))) {
+      return (
+        'Bu kayıtların güncel yedeği yok. Uygulama silinir ya da ekran '
+            'kilidin kapanırsa açılamazlar. Aşağıdan Drive yedeğini aç.',
+        true,
+      );
+    }
+    return ('', false);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,18 +231,20 @@ class _OnemliEkraniState extends State<OnemliEkrani> {
     }
 
     final kayitlar = kasa.kayitlar;
+    final (yedek, sorunlu) = _yedekYazisi(kasa);
     return Sayfa(
       govde: [
         ...baslik,
         if (_haber ?? widget.bildirim case final yazi?) Bildirim(yazi),
-        if (kasa.yedekEksik(DepoKapsami.of(context).ayar(Ayar.onemliYedek)))
+        if (yedek.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
             child: Text(
-              'Bu kayıtların güncel yedeği yok. Uygulama silinir ya da ekran '
-              'kilidin kapanırsa açılamazlar. Ayarlar\'dan parolayla dosyaya '
-              'aktar.',
-              style: metinYazisi(15, 21).copyWith(color: Renkler.sari),
+              yedek,
+              style: metinYazisi(
+                15,
+                21,
+              ).copyWith(color: sorunlu ? Renkler.sari : Renkler.ikincil),
             ),
           ),
         if (kayitlar.isEmpty)
@@ -130,6 +269,22 @@ class _OnemliEkraniState extends State<OnemliEkrani> {
           ),
       ],
       alt: [
+        if (kasa.silinenler.isNotEmpty) ...[
+          GenisDugme(
+            'Son silinenler (${kasa.silinenler.length})',
+            koyu: true,
+            onTap: () => ekranAc<void>(context, const OnemliSilinenlerEkrani()),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (kayitlar.isNotEmpty || kasa.yedekAcik) ...[
+          GenisDugme(
+            kasa.yedekAcik ? 'Drive yedeği açık' : 'Drive\'a da yedekle',
+            koyu: true,
+            onTap: _driveYedegi,
+          ),
+          const SizedBox(height: 10),
+        ],
         GenisDugme(
           'Önemli not ekle',
           onTap: () => ekranAc<void>(context, const OnemliDuzenleEkrani()),

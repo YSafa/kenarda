@@ -18,6 +18,8 @@ final Map<int, Gocus> gocusler = {
   5: _surum5,
   6: _surum6,
   7: _surum7,
+  8: _surum8,
+  9: _surum9,
 };
 
 Future<void> _surum1(DatabaseExecutor db) async {
@@ -150,6 +152,35 @@ Future<void> _surum6(DatabaseExecutor db) =>
 Future<void> _surum7(DatabaseExecutor db) => db.execute(
   'ALTER TABLE notlar ADD COLUMN toplu INTEGER NOT NULL DEFAULT 0',
 );
+
+/// Son silinenler ve nota özel hatırlatma günleri. Eski notlar 3. ve 10. günde
+/// hatırlatılmaya devam eder.
+Future<void> _surum8(DatabaseExecutor db) async {
+  await db.execute(
+    'ALTER TABLE notlar ADD COLUMN silindi INTEGER NOT NULL DEFAULT 0',
+  );
+  await db.execute(
+    "ALTER TABLE notlar ADD COLUMN hatirlatma TEXT NOT NULL DEFAULT ''",
+  );
+  await db.execute(
+    'ALTER TABLE notlar ADD COLUMN hatirlatma_tarihi INTEGER NOT NULL DEFAULT 0',
+  );
+  await db.execute(
+    "UPDATE notlar SET hatirlatma = '3,10', hatirlatma_tarihi = durum_tarihi",
+  );
+}
+
+/// Notlara eklenen görüntü ve dosyalar. Dosyaların kendisi veritabanında
+/// değil, `files/ekler` klasöründedir.
+Future<void> _surum9(DatabaseExecutor db) => db.execute('''
+    CREATE TABLE ekler (
+      id INTEGER PRIMARY KEY,
+      not_id INTEGER NOT NULL REFERENCES notlar (id) ON DELETE CASCADE,
+      dosya TEXT NOT NULL,
+      ad TEXT NOT NULL,
+      tur TEXT NOT NULL,
+      boyut INTEGER NOT NULL
+    )''');
 
 /// Veritabanını açar, gerekiyorsa son sürüme taşır. Var olan veriyi hiç silmez.
 Future<Database> veritabaniAc(

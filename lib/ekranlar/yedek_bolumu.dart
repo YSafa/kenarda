@@ -43,6 +43,7 @@ class YedekBolumu extends StatefulWidget {
 class _YedekBolumuState extends State<YedekBolumu> {
   int? _boyut;
   YedekYeri? _yer;
+  YedekYeri? _ekYeri;
   String? _haber;
   var _mesgul = false;
 
@@ -55,10 +56,12 @@ class _YedekBolumuState extends State<YedekBolumu> {
   Future<void> _boyutuOku() async {
     final boyut = await DepoKapsami.oku(context).boyut();
     final yer = await Sistem.yedekYeriDurumu();
+    final ekYeri = await Sistem.ekYedekDurumu();
     if (mounted) {
       setState(() {
         _boyut = boyut;
         _yer = yer;
+        _ekYeri = ekYeri;
       });
     }
   }
@@ -198,12 +201,66 @@ class _YedekBolumuState extends State<YedekBolumu> {
     final depo = DepoKapsami.oku(context);
     final yol = await Sistem.dosyaSec();
     if (yol == null) return null;
+    if (await zipMi(yol)) return _ekleriGeriYukle(depo, yol);
     return yedegiAc(widget.fabrika ?? databaseFactory, yol, (kaynak) async {
       final haber = await _notlariYukle(depo, kaynak);
       final kutu = await onemliKutusu(kaynak);
       if (haber == null || kutu == null || !mounted) return haber;
       return '$haber ${await _onemlileriYukle(kutu)}';
     });
+  }
+
+  Future<String> _ekleriGeriYukle(Depo depo, String yol) async {
+    try {
+      final sayi = await Sistem.ekleriGeriYukle(yol, depo.ekDosyalari);
+      if (sayi > 0) return '$sayi ek geri yüklendi.';
+      return depo.ekDosyalari.isEmpty
+          ? 'Notlarında ek yok. Önce not yedeğini, sonra ek yedeğini yükle.'
+          : 'Dosyadaki eklerin hepsi zaten burada ya da notları yok.';
+    } finally {
+      geciciyiSil(yol);
+    }
+  }
+
+  Future<String?> _ekYeriSec() async {
+    if (!await Sistem.ekYedekYeriSec('kenarda-ekler.zip')) return null;
+    await _boyutuOku();
+    return _ekleriYaz();
+  }
+
+  Future<String?> _ekleriYaz() async {
+    if (!await Sistem.ekleriSimdiYedekle()) {
+      final yer = await Sistem.ekYedekDurumu();
+      if (yer == null || !mounted) return null;
+      final onay = await onaySor(
+        context,
+        baslik: 'Eski ek yedeğinin üstüne yazılsın mı?',
+        aciklama:
+            'Yedekte ${yer.notSayisi} ek var, telefonda çok daha az. Emin '
+            'değilsen vazgeç, önce dosyadan geri yükle.',
+        onay: 'Üstüne yaz',
+      );
+      if (!onay) {
+        await _boyutuOku();
+        return null;
+      }
+      await Sistem.ekleriSimdiYedekle(zorla: true);
+    }
+    await _boyutuOku();
+    return 'Ekler yedeklendi ve kontrol edildi.';
+  }
+
+  Future<String?> _ekYeriniKapat() async {
+    final onay = await onaySor(
+      context,
+      baslik: 'Ek yedeği kapansın mı?',
+      aciklama: 'Yedek dosyan silinmez, ama artık güncellenmez.',
+      onay: 'Kapat',
+    );
+    if (!onay) return null;
+    await Sistem.ekYedekKapat();
+    await _boyutuOku();
+    return 'Ek yedeği kapandı.';
   }
 
   Future<String> _onemlileriYukle(String kutu) async {
@@ -285,9 +342,10 @@ class _YedekBolumuState extends State<YedekBolumu> {
           ),
         const SizedBox(height: 4),
         Text(
-          'Dosyada normal notların şifresizdir. Önemli kayıtlar otomatik yedeğe '
-          'girmez, dosyaya yalnızca senin parolanla eklenir. API anahtarı '
-          'dosyada yoktur.',
+          'Dosyada normal notların şifresizdir. Önemli kayıtlar yalnızca senin '
+          'parolanla şifrelenip eklenir. Drive\'a da gitsinler istersen '
+          'Önemli\'yi açıp "Drive\'a da yedekle"ye bas. API anahtarı dosyada '
+          'yoktur.',
           style: ikincil,
         ),
         const SizedBox(height: 12),
@@ -341,6 +399,61 @@ class _YedekBolumuState extends State<YedekBolumu> {
           koyu: true,
           onTap: () => _calistir(_geriYukle),
         ),
+        if (DepoKapsami.of(context).ekDosyalari case final ekler
+            when ekler.isNotEmpty || _ekYeri != null) ...[
+          const SizedBox(height: 20),
+          Text('Eklerin yedeği', style: metinYazisi(17, 24, kalin: true)),
+          const SizedBox(height: 4),
+          Text(
+            [
+              'Notlarında ${ekler.length} ek var. Görüntü ve dosyalar not '
+                  'yedeğine girmez.',
+              if (_ekYeri case final yer?) ...[
+                if (yer.izin && !yer.azaldi)
+                  'Ayrı bir dosyaya günde bir kez, yalnızca Wi-Fi\'da '
+                      'kendiliğinden yazılır.',
+                if (yer.son case final son?)
+                  'Son yedek: ${_an(son)}, ${yer.notSayisi} ek.',
+              ] else
+                'Drive\'da bir yer seçersen günde bir kez, Wi-Fi\'da yedeklenir.',
+            ].join(' '),
+            style: ikincil,
+          ),
+          if (_ekYeri case final yer? when !yer.izin || yer.azaldi) ...[
+            const SizedBox(height: 6),
+            Text(
+              yer.azaldi
+                  ? 'Ekler birden azaldığı için yedek durdu, eskisi korunuyor. '
+                        'Doğruysa "Ekleri şimdi yedekle"ye bas.'
+                  : 'Ek yedeğine erişim kalkmış, yerini yeniden seç.',
+              style: ikincil.copyWith(color: Renkler.sari),
+            ),
+          ],
+          const SizedBox(height: 10),
+          if (_ekYeri?.izin ?? false) ...[
+            GenisDugme(
+              'Ekleri şimdi yedekle',
+              koyu: true,
+              onTap: () => _calistir(_ekleriYaz),
+            ),
+            const SizedBox(height: 10),
+          ],
+          GenisDugme(
+            _ekYeri == null
+                ? 'Ekleri Drive\'a yedekle'
+                : 'Ek yedeğinin yerini değiştir',
+            koyu: true,
+            onTap: () => _calistir(_ekYeriSec),
+          ),
+          if (_ekYeri != null) ...[
+            const SizedBox(height: 10),
+            GenisDugme(
+              'Ek yedeğini kapat',
+              koyu: true,
+              onTap: () => _calistir(_ekYeriniKapat),
+            ),
+          ],
+        ],
         if (_haber case final haber?)
           Padding(
             padding: const EdgeInsets.only(top: 10),

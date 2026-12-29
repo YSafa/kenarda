@@ -87,6 +87,17 @@ Future<T> yedegiAc<T>(
   }
 }
 
+/// Ek yedeği .zip, not yedeği veritabanıdır.
+Future<bool> zipMi(String yol) async {
+  final dosya = await File(yol).open();
+  try {
+    final bas = await dosya.read(2);
+    return String.fromCharCodes(bas) == 'PK';
+  } finally {
+    await dosya.close();
+  }
+}
+
 /// SQLite'ın dosyanın yanına bıraktıklarıyla birlikte siler.
 void geciciyiSil(String yol) {
   for (final ek in const ['', '-journal', '-wal', '-shm']) {

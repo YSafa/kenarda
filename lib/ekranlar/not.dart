@@ -9,14 +9,16 @@ import '../sistem.dart';
 import '../tema.dart';
 import 'not_duzenle.dart';
 import 'ozet_gorunumu.dart';
+import 'ekler.dart';
 import 'hatirlatma_bolumu.dart';
 import 'link_gorunumu.dart';
 import 'linkli_metin.dart';
 import 'onemliye_tasi.dart';
 
-String zatenKayitliYazisi(Kayit k) => k.yaziEklendi
-    ? 'Bunu zaten kaydettin. Yazdığın, nota eklendi.'
-    : 'Bunu zaten kaydettin.';
+String zatenKayitliYazisi(Kayit k) => [
+  k.geriGeldi ? 'Bunu silmiştin, geri getirdim.' : 'Bunu zaten kaydettin.',
+  if (k.yaziEklendi) 'Yazdığın, nota eklendi.',
+].join(' ');
 
 /// Onay sorar, silince açık olan ekranı kapatır.
 Future<void> notSil(BuildContext context, Not not) async {
@@ -25,10 +27,9 @@ Future<void> notSil(BuildContext context, Not not) async {
   final onay = await onaySor(
     context,
     baslik: 'Not silinsin mi?',
-    aciklama: not.konuBekliyor
-        ? 'Geri alınamaz.'
-        : 'Bütün konulardan kalkar ve geri alınamaz. '
-              "Yalnızca gözünün önünden kalksın istiyorsan Arşiv'i seç.",
+    aciklama:
+        '${depo.saklamaGunu} gün boyunca Ayarlar\'daki Son silinenler\'den geri '
+        'getirebilirsin.',
     onay: 'Notu sil',
   );
   if (!onay) return;
@@ -124,10 +125,8 @@ class _NotEkraniState extends State<NotEkrani> {
           style: metinYazisi(16, 24, kalin: true),
         ),
         children: [
-          Text(
+          SelectableText(
             not.gorunenBaslik,
-            maxLines: 4,
-            overflow: TextOverflow.ellipsis,
             style: baslikYazisi(32, 37, kalinlik: 700),
           ),
         ],
@@ -188,7 +187,9 @@ class _NotEkraniState extends State<NotEkrani> {
           ].join('\n'),
           style: metinYazisi(15, 22).copyWith(color: Renkler.ikincil),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 14),
+        NotEkleri(not),
+        const SizedBox(height: 14),
         HatirlatmaYazisi(not),
         const SizedBox(height: 20),
         Row(

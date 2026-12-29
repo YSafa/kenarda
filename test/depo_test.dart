@@ -203,6 +203,25 @@ void main() {
       expect(d.sonAktarma.single.id, 7);
     });
 
+    test('8. sürüme geçince eski notların hatırlatması aynı kalıyor', () async {
+      await eskiDosya(7);
+      final d = await depoAc();
+      for (final n in d.notlar) {
+        expect(n.hatirlatma, [3, 10]);
+        expect(n.hatirlatmaTarihi, n.durumTarihi);
+      }
+      expect(d.silinenler, isEmpty);
+    });
+
+    test('8. sürümde silinenler ve hatırlatma günleri korunuyor', () async {
+      await eskiDosya(8);
+      final d = await depoAc();
+      expect(d.not(6)!.hatirlatma, [5, 14]);
+      expect(d.not(8), isNull);
+      expect(d.silinenler.single.baslik, 'Silinmiş not');
+      expect(d.ara('atılan'), isEmpty);
+    });
+
     test('sonraki bir sürüme geçiş notları koruyor', () async {
       await eskiDosya(1);
       final db = await ac(
@@ -355,7 +374,7 @@ void main() {
     final d = await depoAc();
     final a = await ekle(d, metin: 'a', konuIdleri: {1, 2});
     final b = await ekle(d, metin: 'b', konuIdleri: {1});
-    await d.notSil(a);
+    await d.kaliciSil([a]);
     expect(d.notlar.single.id, b);
     expect(d.konular, hasLength(7));
     expect(await acikDepolar.single.query('not_konu'), hasLength(1));
@@ -464,13 +483,23 @@ void main() {
         metin: 'https://twitter.com/i/status/123456',
         paylasim: true,
       );
-      expect(k, (notId: id, zatenVar: true, yaziEklendi: false));
+      expect(k, (
+        notId: id,
+        zatenVar: true,
+        yaziEklendi: false,
+        geriGeldi: false,
+      ));
 
       k = await d.ekle(
         metin: 'ek yazı https://x.com/biri/status/123456',
         konuIdleri: {1, 4},
       );
-      expect(k, (notId: id, zatenVar: true, yaziEklendi: true));
+      expect(k, (
+        notId: id,
+        zatenVar: true,
+        yaziEklendi: true,
+        geriGeldi: false,
+      ));
       expect(d.notlar, hasLength(1));
       expect(d.not(id)!.metin, 'ek yazı');
       expect(d.not(id)!.konular.map((k) => k.id), [1, 4]);
@@ -544,7 +573,12 @@ void main() {
         metin: 'http://ornek.com/yazi?a=1&b=2&fbclid=9',
         paylasim: true,
       );
-      expect(k, (notId: id, zatenVar: true, yaziEklendi: false));
+      expect(k, (
+        notId: id,
+        zatenVar: true,
+        yaziEklendi: false,
+        geriGeldi: false,
+      ));
       expect(
         (await d.ekle(
           metin: 'https://ornek.com/yazi?a=2',
@@ -606,7 +640,7 @@ void main() {
         expect(d.not(id)!.okuma!.durum, OkumaDurumu.elle);
         expect(d.not(id)!.gorunenBaslik, 'elle eklenen');
         expect(d.ara('eklenen'), hasLength(1));
-        await d.notSil(id);
+        await d.kaliciSil([id]);
         expect(await acikDepolar.single.query('okumalar'), isEmpty);
       },
     );

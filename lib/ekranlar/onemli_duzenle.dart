@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../depo/depo.dart';
 import '../depo/kasa.dart';
 import '../parcalar.dart';
 import '../simgeler.dart';
@@ -87,7 +88,9 @@ class _OnemliDuzenleEkraniState extends State<OnemliDuzenleEkrani> {
     final onay = await onaySor(
       context,
       baslik: 'Kayıt silinsin mi?',
-      aciklama: 'Geri alınamaz.',
+      aciklama:
+          '${DepoKapsami.oku(context).saklamaGunu} gün boyunca Önemli\'deki Son '
+          'silinenler\'den geri getirebilirsin.',
       onay: 'Kaydı sil',
     );
     if (onay) await _calistir((kasa) => kasa.sil(widget.kayit!.id));

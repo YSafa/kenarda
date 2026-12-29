@@ -8,10 +8,12 @@ import 'depo/depo.dart';
 import 'depo/kasa.dart';
 import 'depo/veritabani.dart';
 import 'ekranlar/bekleyenler.dart';
+import 'ekranlar/ekler.dart';
 import 'ekranlar/konu_sec.dart';
 import 'ekranlar/konular.dart';
 import 'ekranlar/not.dart';
 import 'hatirlatma.dart';
+import 'okuma/link.dart';
 import 'okuma/okuma_servisi.dart';
 import 'okuma/tweet_okuyucu.dart';
 import 'okuma/web_okuyucu.dart';
@@ -49,10 +51,22 @@ Future<void> main() async {
     // Güvenli depo okunamazsa anahtar yok sayılır, notlar etkilenmez.
     FlutterError.reportError(FlutterErrorDetails(exception: hata, stack: iz));
   }
+  await depo.suresiDolanlariSil();
+  await _ekleriHazirla(depo);
   HatirlatmaServisi(depo, klasor, Sistem.hatirlatmaKur).basla();
   depo.addListener(_yedekPlanla);
   _yedekPlanla();
   runApp(KenardaUygulamasi(depo, anahtar));
+}
+
+/// Eklerin klasörünü verir, notlarda artık geçmeyen dosyaları sildirir.
+Future<void> _ekleriHazirla(Depo depo) async {
+  try {
+    depo.ekKlasoru = await Sistem.ekKlasoru();
+    await Sistem.ekleriTemizle(depo.ekDosyalari);
+  } on PlatformException catch (hata, iz) {
+    FlutterError.reportError(FlutterErrorDetails(exception: hata, stack: iz));
+  }
 }
 
 /// Not değişince otomatik yedek planlanır. Kurulamazsa notlar etkilenmez.
@@ -104,7 +118,8 @@ void _isleriKur(
 
 class KenardaUygulamasi extends StatefulWidget {
   KenardaUygulamasi(this.depo, this.anahtar, {super.key, Kasa? kasa})
-    : kasa = kasa ?? Kasa(simdi: depo.simdi);
+    : kasa =
+          kasa ?? Kasa(simdi: depo.simdi, saklamaGunu: () => depo.saklamaGunu);
 
   final Depo depo;
   final AnahtarYoneticisi anahtar;
@@ -141,6 +156,7 @@ class _KenardaUygulamasiState extends State<KenardaUygulamasi> {
 
   Future<void> _onePlana() async {
     await widget.depo.yenile();
+    await widget.depo.suresiDolanlariSil();
     _bekleyenleriOku();
   }
 
@@ -159,16 +175,58 @@ class _KenardaUygulamasiState extends State<KenardaUygulamasi> {
     for (final metin in await Sistem.paylasilanlariAl()) {
       son = await widget.depo.ekle(metin: metin, paylasim: true);
     }
+    String? ekHaberi;
+    for (final (:metin, :alinan) in await Sistem.paylasilanEkleriAl()) {
+      ekHaberi = atlananYazisi(alinan.atlanan) ?? ekHaberi;
+      if (alinan.ekler.isEmpty) continue;
+      son = await widget.depo.ekle(
+        // Linkli yazıyla gelen görüntü linkin notuna bağlanır.
+        baslik: ayir(metin).link == null
+            ? ekBasligi(alinan.ekler, widget.depo.simdi())
+            : '',
+        metin: metin,
+        paylasim: true,
+        ekler: alinan.ekler,
+      );
+    }
     final gezgin = _gezgin.currentState;
-    if (son == null || gezgin == null) return;
-    final (:notId, :zatenVar, yaziEklendi: _) = son;
-    final bildirim = zatenVar ? zatenKayitliYazisi(son) : null;
+    if (gezgin == null) return;
+    if (son == null) {
+      if (ekHaberi != null && gezgin.mounted) {
+        await showDialog<void>(
+          context: gezgin.context,
+          builder: (pencere) => AlertDialog(
+            title: const Text('Kaydedilemedi'),
+            content: Text(ekHaberi!),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(pencere).pop(),
+                child: const Text('Tamam'),
+              ),
+            ],
+          ),
+        );
+      }
+      return;
+    }
+    final (:notId, :zatenVar, yaziEklendi: _, geriGeldi: _) = son;
+    final bildirim = [
+      if (zatenVar) zatenKayitliYazisi(son),
+      ?ekHaberi,
+    ].join(' ');
     gezgin
         .push(
           MaterialPageRoute<void>(
             builder: (_) => widget.depo.not(notId)!.konuBekliyor
-                ? KonuSecEkrani(notId, paylasimdan: true, bildirim: bildirim)
-                : NotEkrani(notId, bildirim: bildirim),
+                ? KonuSecEkrani(
+                    notId,
+                    paylasimdan: true,
+                    bildirim: bildirim.isEmpty ? null : bildirim,
+                  )
+                : NotEkrani(
+                    notId,
+                    bildirim: bildirim.isEmpty ? null : bildirim,
+                  ),
           ),
         )
         .ignore();

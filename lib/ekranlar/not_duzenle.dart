@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../depo/depo.dart';
@@ -8,7 +9,9 @@ import '../parcalar.dart';
 import '../simgeler.dart';
 import '../tema.dart';
 import '../yorum/hassas.dart';
+import 'ekler.dart';
 import 'hatirlatma_bolumu.dart';
+import 'hatirlatma_secici.dart';
 import 'konu_secici.dart';
 import 'not.dart';
 import 'onemli.dart';
@@ -37,12 +40,19 @@ class _NotDuzenleEkraniState extends State<NotDuzenleEkrani> {
   };
   late final _secim = KonuSecimi(_ilkKonular);
   var _kaydediliyor = false;
+
+  /// Kullanıcı değiştirmediyse boş.
+  List<int>? _gunler;
   String? _uyari;
+
+  /// Kaydedilince nota bağlanacak ekler. Vazgeçilirse dosyaları sonra silinir.
+  final _ekler = <Ek>[];
 
   /// Tweet ve videoda yazı alanı kullanıcının kendi notudur, boş olabilir.
   bool get _linkli => widget.not?.link != null;
 
   bool get _degisti =>
+      _ekler.isNotEmpty ||
       _baslik.text != (widget.not?.baslik ?? '') ||
       _metin.text != (widget.not?.metin ?? '') ||
       // Yeni notta yalnızca konu seçmek kaybedilecek bir iş değil.
@@ -73,7 +83,9 @@ class _NotDuzenleEkraniState extends State<NotDuzenleEkrani> {
   /// Hassas bilgi görünürse nereye kaydedileceğini sorar.
   /// Önemli seçilirse true, normal not seçilirse false, vazgeçilirse null.
   Future<bool?> _onemliMi() async {
-    final tur = _linkli || !_degisti
+    // Önemli yalnızca yazı saklar.
+    final ekli = _ekler.isNotEmpty || (widget.not?.ekler.isNotEmpty ?? false);
+    final tur = _linkli || !_degisti || ekli
         ? null
         : hassasBilgi('${_baslik.text}\n${_metin.text}');
     if (tur == null) return false;
@@ -116,6 +128,19 @@ class _NotDuzenleEkraniState extends State<NotDuzenleEkrani> {
     );
   }
 
+  Future<void> _ekSec() async {
+    String? uyari;
+    try {
+      final alinan = await ekSectir(context);
+      if (alinan == null) return;
+      _ekler.addAll(alinan.ekler);
+      uyari = atlananYazisi(alinan.atlanan);
+    } on PlatformException {
+      uyari = 'Dosya alınamadı, yeniden dene.';
+    }
+    if (mounted) setState(() => _uyari = uyari);
+  }
+
   Future<void> _kaydet() async {
     if (_kaydediliyor) return;
     _kaydediliyor = true;
@@ -131,8 +156,9 @@ class _NotDuzenleEkraniState extends State<NotDuzenleEkrani> {
       _kaydediliyor = false;
     }
     if (!mounted) return;
-    final eksik =
-        _baslik.text.trim().isEmpty && _metin.text.trim().isEmpty && !_linkli
+    final ekli = _ekler.isNotEmpty || (widget.not?.ekler.isNotEmpty ?? false);
+    final yazisiz = _baslik.text.trim().isEmpty && _metin.text.trim().isEmpty;
+    final eksik = yazisiz && !_linkli && !(ekli && widget.not == null)
         ? 'Önce bir şey yaz.'
         : _secim.bos
         ? 'En az bir konu seç.'
@@ -157,9 +183,11 @@ class _NotDuzenleEkraniState extends State<NotDuzenleEkrani> {
         );
       } else {
         final kayit = await depo.ekle(
-          baslik: _baslik.text,
+          baslik: yazisiz ? ekBasligi(_ekler, depo.simdi()) : _baslik.text,
+          ekler: _ekler,
           metin: _metin.text,
           konuIdleri: konular,
+          hatirlatma: _gunler,
         );
         if (kayit.zatenVar) {
           gezgin.pushReplacement(
@@ -233,6 +261,20 @@ class _NotDuzenleEkraniState extends State<NotDuzenleEkrani> {
             ),
           ),
           const SizedBox(height: 20),
+          // Kayıtlı notun ekleri not ekranından yönetilir.
+          if (widget.not == null) ...[
+            if (_ekler.isNotEmpty) ...[
+              EkListesi(_ekler, onTap: (e) => setState(() => _ekler.remove(e))),
+              const SizedBox(height: 6),
+              Text(
+                'Kaldırmak için eke dokun.',
+                style: metinYazisi(14, 20).copyWith(color: Renkler.ikincil),
+              ),
+              const SizedBox(height: 10),
+            ],
+            GenisDugme('Görüntü veya dosya ekle', koyu: true, onTap: _ekSec),
+            const SizedBox(height: 20),
+          ],
           KonuSecici(
             secim: _secim,
             onDegisti: () => setState(() => _uyari = null),
@@ -240,6 +282,12 @@ class _NotDuzenleEkraniState extends State<NotDuzenleEkrani> {
         ],
         alt: [
           if (_uyari case final uyari?) Uyari(uyari),
+          // Kayıtlı notunki not ekranından değişir.
+          if (widget.not == null)
+            HatirlatmaSatiri(
+              _gunler ?? DepoKapsami.of(context).varsayilanGunler,
+              onDegisti: (g) => setState(() => _gunler = g),
+            ),
           GenisDugme('Kaydet', onTap: _kaydet),
         ],
       ),

@@ -25,6 +25,7 @@ void main() {
     sistem = SahteSistem();
     saat = DateTime(2026, 12, 20, 23, 50);
     depo = await bosDepo(simdi: () => saat);
+    await depo.ayarYaz(Ayar.hatirlatmaGunleri, '3,10');
   });
 
   Future<int> ekle(String metin, {bool paylasim = false}) async =>
@@ -209,7 +210,10 @@ void main() {
       await ac(t);
       expect(find.byType(NotEkrani), findsOneWidget);
       expect(find.text('Birinci not'), findsWidgets);
-      expect(find.textContaining('10. günde bir kez daha'), findsOneWidget);
+      expect(
+        find.textContaining('30 Aralık Çarşamba', findRichText: true),
+        findsOneWidget,
+      );
 
       await sistem.bildirimeDokun([a, b]);
       await t.pumpAndSettle();

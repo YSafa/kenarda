@@ -234,6 +234,26 @@ class GenisDugme extends StatelessWidget {
   }
 }
 
+/// Renkli zeminde seçilen yazı görünsün diye seçim, yazının renginde olur.
+class RenkliSecim extends StatelessWidget {
+  const RenkliSecim(this.yaziRengi, {super.key, required this.child});
+
+  final Color yaziRengi;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TextSelectionTheme(
+    data: TextSelectionThemeData(
+      selectionColor: yaziRengi.withValues(alpha: 0.3),
+      selectionHandleColor: yaziRengi,
+    ),
+    child: DefaultTextStyle.merge(
+      style: TextStyle(color: yaziRengi),
+      child: child,
+    ),
+  );
+}
+
 /// Konu renginde, ekranın üstünü kaplayan başlık bölümü.
 class RenkliBaslik extends StatelessWidget {
   const RenkliBaslik({
@@ -265,8 +285,8 @@ class RenkliBaslik extends StatelessWidget {
       color: konu.renk,
       borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
     ),
-    child: DefaultTextStyle.merge(
-      style: TextStyle(color: konu.yaziRengi),
+    child: RenkliSecim(
+      konu.yaziRengi,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

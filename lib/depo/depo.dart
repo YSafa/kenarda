@@ -43,6 +43,12 @@ enum Ayar {
   /// Hatırlatma saati, gece yarısından dakika ("1140") veya "kapali".
   hatirlatma,
 
+  /// Yeni notların hatırlatma günleri, "3" veya "3,7". Boşsa hatırlatılmaz.
+  hatirlatmaGunleri,
+
+  /// Son silinenler kaç gün saklanır: "30" veya "90".
+  saklamaGunu,
+
   /// Bildirim izni bir kez açıklanıp soruldu.
   hatirlatmaSoruldu,
 }
@@ -60,7 +66,14 @@ const enUzunVideo = 3 * 60 * 60;
 typedef AktarmaSonucu = ({int notSayisi, int konuSayisi, int zatenVar});
 
 /// [Depo.ekle] sonucu.
-typedef Kayit = ({int notId, bool zatenVar, bool yaziEklendi});
+typedef Kayit = ({
+  int notId,
+  bool zatenVar,
+  bool yaziEklendi,
+
+  /// Son silinenler'deydi, geri getirildi.
+  bool geriGeldi,
+});
 
 /// Notlar ve konular. Her yazmadan sonra listeler veritabanından yenilenir.
 class Depo extends ChangeNotifier {
@@ -127,9 +140,13 @@ class Depo extends ChangeNotifier {
           islem: s['islem'] as String?,
         ),
     };
+    final ekler = <Object?, List<Ek>>{};
+    for (final s in await _db.query('ekler', orderBy: 'id')) {
+      (ekler[s['not_id']] ??= []).add(Ek.haritadan(s));
+    }
     DateTime tarih(Object? ms) =>
         DateTime.fromMillisecondsSinceEpoch(ms! as int);
-    notlar = [
+    final hepsi = [
       for (final s in await _db.query('notlar'))
         Not(
           id: s['id']! as int,
@@ -139,6 +156,9 @@ class Depo extends ChangeNotifier {
           olusturma: tarih(s['olusturma']),
           durumTarihi: tarih(s['durum_tarihi']),
           toplu: s['toplu']! as int,
+          silindi: s['silindi'] == 0 ? null : tarih(s['silindi']),
+          hatirlatma: gunleriOku(s['hatirlatma']! as String),
+          hatirlatmaTarihi: tarih(s['hatirlatma_tarihi']),
           acildi: s['acildi'] == 1,
           tur: Tur.values.byName(s['tur']! as String),
           link: s['link'] as String?,
@@ -146,12 +166,16 @@ class Depo extends ChangeNotifier {
           okuma: okumalar[s['id']],
           yorum: yorumlar[s['id']],
           yorumIsi: yorumIsleri[s['id']],
+          ekler: ekler[s['id']] ?? const [],
           konular: [
             for (final k in konular)
               if (notunKonulari[s['id']]?.contains(k.id) ?? false) k,
           ],
         ),
     ];
+    notlar = [...hepsi.where((n) => n.silindi == null)];
+    silinenler = [...hepsi.where((n) => n.silindi != null)]
+      ..sort((a, b) => b.silindi!.compareTo(a.silindi!));
     notifyListeners();
   }
 
@@ -199,6 +223,126 @@ class Depo extends ChangeNotifier {
     await _yenile();
   }
 
+  // ---------- Ekler ----------
+
+  /// Eklerin durduğu klasör, uygulama açılınca verilir.
+  String ekKlasoru = '';
+
+  /// Son silinenler'dekiler dahil, notlarda geçen bütün ek dosyaları.
+  List<String> get ekDosyalari => [
+    for (final n in [...notlar, ...silinenler])
+      for (final e in n.ekler) e.dosya,
+  ];
+
+  Future<void> ekEkle(int notId, List<Ek> ekler) async {
+    await _db.transaction((t) => _ekleriYaz(t, notId, ekler));
+    await _yenile();
+  }
+
+  static Future<void> _ekleriYaz(Transaction t, int notId, List<Ek> l) async {
+    for (final e in l) {
+      await t.insert('ekler', {
+        'not_id': notId,
+        'dosya': e.dosya,
+        'ad': e.ad,
+        'tur': e.tur,
+        'boyut': e.boyut,
+      });
+    }
+  }
+
+  /// Dosyanın kendisini sonraki açılışta Sistem.ekleriTemizle siler.
+  Future<void> ekSil(int id) async {
+    await _db.delete('ekler', where: 'id = ?', whereArgs: [id]);
+    await _yenile();
+  }
+
+  Future<void> baslikYaz(int id, String baslik) async {
+    if (baslik.trim().isEmpty) return;
+    await _db.update(
+      'notlar',
+      {'baslik': baslik.trim()},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    await _yenile();
+  }
+
+  // ---------- Son silinenler ----------
+
+  /// Silinip henüz kalıcı olarak gitmemiş notlar, en son silinen üstte. Hiçbir
+  /// listede, aramada, hatırlatmada ve özet sırasında yer almazlar.
+  List<Not> silinenler = const [];
+
+  /// Son silinenler kaç gün saklanır.
+  int get saklamaGunu => int.tryParse(ayar(Ayar.saklamaGunu) ?? '') ?? 30;
+
+  Future<void> geriGetir(int id) async {
+    final n = silinenler.where((n) => n.id == id).firstOrNull;
+    if (n == null) return;
+    await _db.update(
+      'notlar',
+      {
+        'silindi': 0,
+        // Geçmiş hatırlatmalar geri gelir gelmez çalmasın, süre baştan başlar.
+        'hatirlatma_tarihi': simdi().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    await _yenile();
+    if (okunacaklar.isNotEmpty || yorumlanacaklar.isNotEmpty) {
+      okumaIstendi?.call();
+    }
+  }
+
+  Future<void> kaliciSil(Iterable<int> idler) async {
+    await _db.transaction((t) async {
+      for (final id in idler) {
+        await t.delete('notlar', where: 'id = ?', whereArgs: [id]);
+      }
+    });
+    await _yenile();
+  }
+
+  /// Saklama süresi dolanları kalıcı siler, uygulama açılınca çağrılır.
+  Future<void> suresiDolanlariSil() async {
+    final sinir = simdi().subtract(Duration(days: saklamaGunu));
+    final eski = [
+      for (final n in silinenler)
+        if (n.silindi!.isBefore(sinir)) n.id,
+    ];
+    if (eski.isNotEmpty) await kaliciSil(eski);
+  }
+
+  Not? _silinenLinkli(String? anahtar) => anahtar == null
+      ? null
+      : silinenler
+            .where((n) => (n.anahtar ?? ayir(n.metin).anahtar) == anahtar)
+            .firstOrNull;
+
+  // ---------- Hatırlatma ----------
+
+  /// Yeni nota yazılacak hatırlatma günleri.
+  List<int> get varsayilanGunler =>
+      gunleriOku(ayar(Ayar.hatirlatmaGunleri) ?? '3');
+
+  /// Günler bugünden sayılır.
+  Future<void> hatirlatmaAyarla(int id, List<int> gunler) async {
+    await _db.update(
+      'notlar',
+      _hatirlatma(gunler, simdi()),
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    await _yenile();
+  }
+
+  static Map<String, Object?> _hatirlatma(List<int> gunler, DateTime an) => {
+    'hatirlatma': gunleriYaz(gunler),
+    'hatirlatma_tarihi': an.millisecondsSinceEpoch,
+  };
+
   // ---------- Dosyaya aktarma ----------
 
   /// Notların telefonda kapladığı yer, bayt.
@@ -216,9 +360,14 @@ class Depo extends ChangeNotifier {
   /// [kaynak] dosyasındaki eksik notları ve konuları ekler. Var olan hiçbir not
   /// silinmez veya değişmez. [dene] true ise yazmadan yalnızca sayar.
   Future<AktarmaSonucu> iceAktar(Database kaynak, {bool dene = false}) async {
-    final kaynakNotlar = await kaynak.query('notlar', orderBy: 'id');
+    final kaynakNotlar = await kaynak.query(
+      'notlar',
+      where: 'silindi = 0',
+      orderBy: 'id',
+    );
     final varOlanlar = {
-      for (final n in notlar) _kimlik(n.anahtar, n.baslik, n.metin),
+      for (final n in [...notlar, ...silinenler])
+        _kimlik(n.anahtar, n.baslik, n.metin),
     };
     final eklenecek = [
       for (final s in kaynakNotlar)
@@ -255,6 +404,7 @@ class Depo extends ChangeNotifier {
       for (final s in await kaynak.query(ad)) s['not_id']: s,
     };
     final baglar = await kaynak.query('not_konu');
+    final kaynakEkler = await kaynak.query('ekler', orderBy: 'id');
     final kaynakOkumalar = await tablo('okumalar');
     final kaynakYorumlar = await tablo('yorumlar');
     final kaynakIsler = await tablo('yorum_isleri');
@@ -287,6 +437,10 @@ class Depo extends ChangeNotifier {
             await t.insert('not_konu', {'not_id': yeni, 'konu_id': konu});
           }
         }
+        await _ekleriYaz(t, yeni, [
+          for (final e in kaynakEkler)
+            if (e['not_id'] == eski) Ek.haritadan(e),
+        ]);
         if (kaynakOkumalar[eski] case final o?) {
           await t.insert('okumalar', {...o, 'not_id': yeni});
         }
@@ -464,6 +618,8 @@ class Depo extends ChangeNotifier {
     required String metin,
     Set<int> konuIdleri = const {},
     bool paylasim = false,
+    List<int>? hatirlatma,
+    List<Ek> ekler = const [],
   }) async {
     if (baslik.trim().isEmpty && metin.trim().isEmpty) {
       throw ArgumentError('Not boş olamaz.');
@@ -473,9 +629,17 @@ class Depo extends ChangeNotifier {
       throw ArgumentError('Not en az bir konuda olmalı.');
     }
     final ayrik = ayir(metin);
+    final silinen = _silinenLinkli(ayrik.anahtar);
+    if (silinen != null) await geriGetir(silinen.id);
     if (_ayniLinkliNot(ayrik.anahtar) case final eski?) {
       final eklendi = await _eskiyeEkle(eski, baslik, ayrik, konuIdleri);
-      return (notId: eski.id, zatenVar: true, yaziEklendi: eklendi);
+      if (ekler.isNotEmpty) await ekEkle(eski.id, ekler);
+      return (
+        notId: eski.id,
+        zatenVar: true,
+        yaziEklendi: eklendi,
+        geriGeldi: silinen != null,
+      );
     }
 
     final an = simdi().millisecondsSinceEpoch;
@@ -486,6 +650,7 @@ class Depo extends ChangeNotifier {
         'durum': Durum.bakilacak.name,
         'olusturma': an,
         'durum_tarihi': an,
+        ..._hatirlatma(hatirlatma ?? varsayilanGunler, simdi()),
         // Uygulama içinde yazılan not yeni sayılmaz.
         'acildi': paylasim ? 0 : 1,
         'tur': ayrik.tur.name,
@@ -493,12 +658,13 @@ class Depo extends ChangeNotifier {
         'anahtar': ayrik.tur == Tur.not ? null : ayrik.anahtar,
       });
       await _konulariYaz(t, id, konuIdleri);
+      await _ekleriYaz(t, id, ekler);
       if (_okunur(ayrik.tur)) await _okumayiBaslat(t, id);
       return id;
     });
     await _yenile();
     if (_okunur(ayrik.tur)) okumaIstendi?.call();
-    return (notId: id, zatenVar: false, yaziEklendi: false);
+    return (notId: id, zatenVar: false, yaziEklendi: false, geriGeldi: false);
   }
 
   /// Sohbetten bulunan linkleri tek seferde ekler. Kayıtlı olan atlanır, var
@@ -524,7 +690,14 @@ class Depo extends ChangeNotifier {
             ?.id ??
         await konuEkle(topluKonuAdi);
     final an = simdi();
+    final silinenNo = [
+      for (final l in eklenecek) ?_silinenLinkli(l.anahtar)?.id,
+    ];
     await _db.transaction((t) async {
+      // Aynı link Son silinenler'deyse yerine yenisi gelir.
+      for (final id in silinenNo) {
+        await t.delete('notlar', where: 'id = ?', whereArgs: [id]);
+      }
       for (final l in eklenecek) {
         // Eski mesajın tarihi yazılır ki hatırlatmalar topluca gelmesin.
         final tarih = switch (l.tarih) {
@@ -542,6 +715,8 @@ class Depo extends ChangeNotifier {
           'link': l.link,
           'anahtar': l.anahtar,
           'toplu': an.millisecondsSinceEpoch,
+          'hatirlatma': gunleriYaz(varsayilanGunler),
+          'hatirlatma_tarihi': tarih,
         });
         await _konulariYaz(t, id, {konuId});
         await _okumayiBaslat(t, id);
@@ -563,16 +738,11 @@ class Depo extends ChangeNotifier {
     return son == 0 ? const [] : [...notlar.where((n) => n.toplu == son)];
   }
 
-  /// Son toplu aktarmanın notlarını siler, boş kalan konusunu kaldırır.
+  /// Son toplu aktarmanın notlarını Son silinenler'e atar, boş kalan konusunu kaldırır.
   Future<void> aktarmayiGeriAl() async {
     final silinecek = sonAktarma;
     if (silinecek.isEmpty) return;
-    await _db.delete(
-      'notlar',
-      where: 'toplu = ?',
-      whereArgs: [silinecek.first.toplu],
-    );
-    await _yenile();
+    await notlariSil([for (final n in silinecek) n.id]);
     final bos = konular
         .where((k) => sade(k.ad) == sade(topluKonuAdi))
         .where((k) => konununNotlari(k.id).isEmpty)
@@ -639,6 +809,9 @@ class Depo extends ChangeNotifier {
     final baska = notlar.where((b) => b.anahtar == ayrik.anahtar).firstOrNull;
     if (baska != null) return baska.id;
     await _db.transaction((t) async {
+      if (_silinenLinkli(ayrik.anahtar) case final s?) {
+        await t.delete('notlar', where: 'id = ?', whereArgs: [s.id]);
+      }
       await t.update(
         'notlar',
         {
@@ -916,9 +1089,21 @@ class Depo extends ChangeNotifier {
   // ---------- Not düzenleme ----------
 
   /// Paylaşılan nota konu seçer.
-  Future<void> konuSec(int id, Set<int> konuIdleri) async {
+  Future<void> konuSec(
+    int id,
+    Set<int> konuIdleri, {
+    List<int>? hatirlatma,
+  }) async {
     if (konuIdleri.isEmpty) throw ArgumentError('En az bir konu seçilmeli.');
     await _db.transaction((t) async {
+      if (hatirlatma != null) {
+        await t.update(
+          'notlar',
+          _hatirlatma(hatirlatma, simdi()),
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
       await t.delete('not_konu', where: 'not_id = ?', whereArgs: [id]);
       await _konulariYaz(t, id, konuIdleri);
     });
@@ -965,7 +1150,11 @@ class Depo extends ChangeNotifier {
   Future<void> durumDegistir(int id, Durum durum) async {
     await _db.update(
       'notlar',
-      {'durum': durum.name, 'durum_tarihi': simdi().millisecondsSinceEpoch},
+      {
+        'durum': durum.name,
+        'durum_tarihi': simdi().millisecondsSinceEpoch,
+        'hatirlatma_tarihi': simdi().millisecondsSinceEpoch,
+      },
       where: 'id = ? AND durum <> ?',
       whereArgs: [id, durum.name],
     );
@@ -977,16 +1166,29 @@ class Depo extends ChangeNotifier {
     await _yenile();
   }
 
-  Future<void> notSil(int id) async {
-    await _db.delete('notlar', where: 'id = ?', whereArgs: [id]);
+  /// Son silinenler'e atar, [saklamaGunu] sonra kalıcı silinir.
+  Future<void> notSil(int id) => notlariSil([id]);
+
+  Future<void> notlariSil(Iterable<int> idler) async {
+    final an = simdi().millisecondsSinceEpoch;
+    await _db.transaction((t) async {
+      for (final id in idler) {
+        await t.update(
+          'notlar',
+          {'silindi': an},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    });
     await _yenile();
   }
 
-  /// Önemli'ye taşınan notu siler. SQLite silinen yazıyı dosyada bırakabildiği
+  /// Önemli'ye taşınan notu siler, Son silinenler'e girmez. SQLite silinen yazıyı dosyada bırakabildiği
   /// için yeri sıfırlanır, yoksa otomatik yedeğe gidebilir.
   Future<void> izsizSil(int id) async {
     await _db.rawQuery('PRAGMA secure_delete = ON');
-    await notSil(id);
+    await kaliciSil([id]);
     try {
       await _db.execute('VACUUM');
     } on DatabaseException {
@@ -1067,7 +1269,9 @@ class Depo extends ChangeNotifier {
     await _db.transaction((t) async {
       final yalniz = await t.rawQuery(
         'SELECT not_id FROM not_konu WHERE konu_id = ?1 AND not_id NOT IN '
-        '(SELECT not_id FROM not_konu WHERE konu_id <> ?1)',
+        '(SELECT not_id FROM not_konu WHERE konu_id <> ?1) '
+        // Silinmiş not konusuz kalabilir, geri gelince konusu yeniden sorulur.
+        'AND not_id IN (SELECT id FROM notlar WHERE silindi = 0)',
         [id],
       );
       if (yalniz.isNotEmpty && tasinacak == null) {
@@ -1089,6 +1293,15 @@ class Depo extends ChangeNotifier {
     await t.delete('konular', where: 'id = ?', whereArgs: [id]);
   }
 }
+
+/// "3,7" biçimindeki günler. Bozuk ve sınır dışı değerler atılır.
+List<int> gunleriOku(String yazi) => {
+  for (final g in yazi.split(','))
+    if (int.tryParse(g) case final n? when n >= 1 && n <= 365) n,
+}.toList()..sort();
+
+String gunleriYaz(List<int> gunler) =>
+    (gunler.toSet().toList()..sort()).join(',');
 
 /// Depoyu bütün ekranlara ulaştırır; depo değişince ekranlar yenilenir.
 class DepoKapsami extends InheritedNotifier<Depo> {
